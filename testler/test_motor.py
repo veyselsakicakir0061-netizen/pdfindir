@@ -322,6 +322,27 @@ def test_pdf_atif():
     assert h[a:z].decode() == "<i>Çağ</i>"
 
 
+def test_ocr():
+    import ocr
+    from PIL import Image
+    assert belgeler._satir_birlestir("ineme\xad\xa0\r\ndikleri mem\ufffe\r\nleket Anadolu \xad Bağdat") == "inemedikleri memleket Anadolu - Bağdat"
+    assert ocr._saglam("Trabzon'da,") and ocr._saglam("1461") and not ocr._saglam("xypaıyauqo.1Qî")
+    kapak, bos = Image.new("L", (800, 1100), 245), Image.new("L", (800, 1100), 250)
+    kapak.save(ortak.INDIRILENLER / "tarama.pdf", save_all=True, append_images=[bos], resolution=100)
+    asil, onceki = (ortak.INDIRILENLER / "tarama.pdf").read_bytes(), ocr.kelimeler
+    kutu = lambda t, x, y: (t, (x, y + 40), (x + 30 * len(t), y + 40), (x, y))
+    sayfalar = iter([([kutu("Tarihî", 200, 300), kutu("Trabzon", 420, 300), kutu("şehrinde", 200, 400), kutu("çalışma", 500, 400)], 0), ([], 0)])
+    ocr.kelimeler = lambda im, dil: next(sayfalar)
+    try:
+        y = ocr.isle("tarama.pdf", "tr", lambda *a: None, lambda: False)
+    finally:
+        ocr.kelimeler = onceki
+    assert y == "tarama (OCR).pdf" and (ortak.INDIRILENLER / "tarama.pdf").read_bytes() == asil
+    assert " ".join(belgeler.metinler(y)[0].split()) == "Tarihî Trabzon şehrinde çalışma", belgeler.metinler(y)
+    assert belgeler.sayfalarda_ara("trabzon şehrinde", y)[0]["sayfalar"] == [[1, 1]]
+    assert belgeler.sayfa("tarama.pdf", 0, 600)["resim"] == belgeler.sayfa(y, 0, 600)["resim"]  # görünüm değişmez
+
+
 def test_guncelleme():
     s = guncelleme.surum_sayisi
     assert s("v1.10.0") > s("1.9.9")

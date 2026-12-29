@@ -161,6 +161,8 @@ pre{white-space:pre-wrap;max-height:300px;overflow:auto;font:12.500px/1.500 Cons
 #serit button{padding:4px 12px;border-radius:7px;background:var(--vurguyazi);color:var(--vurgu);font-weight:600}
 #tostlar{position:fixed;right:22px;bottom:20px;display:grid;gap:9px;z-index:60;max-width:400px}
 .tost{background:var(--zemin2);border:1px solid var(--cizgi);border-radius:12px;box-shadow:var(--golge);padding:12px 15px;display:flex;gap:12px;align-items:center;overflow-wrap:anywhere;animation:gel .25s}
+#ocrkart{position:fixed;left:236px;bottom:20px;width:min(430px,calc(100vw - 260px));z-index:55;border-color:var(--vurgu)}
+#ocrkart .cubuk{margin-bottom:0}
 .tost.kotu{border-color:var(--kotu)}
 @keyframes gel{from{transform:translateY(12px);opacity:0}}
 dialog{background:var(--zemin2);color:var(--yazi);border:1px solid var(--cizgi);border-radius:16px;box-shadow:var(--golge);padding:22px;width:min(520px,90vw);max-height:86vh;overflow:auto}

@@ -68,7 +68,8 @@ class Api:
         pano, u.pano = u.pano, ""
         return {"liste": u.ind.durumlar(), "gun": u.gun.durum, "site": {**u.site.d, "bulunan": len(u.site.d["bulunan"])},
                 "gelen": gelen, "pano": pano, "dns_acik": u.ayar["dns_acik"], "dns": u.ayar["dns"], "engellenen": u.ayar["engellenen"],
-                "sistem_dns": u.ayar["sistem_dns_yedek"] is not None}
+                "sistem_dns": u.ayar["sistem_dns_yedek"] is not None,
+                "ocr": {**u.ocr.d, "sonuc": u.ocr.sonuclari_al()}}
 
     @guvenli
     def mini_durum(self):
@@ -264,6 +265,12 @@ class Api:
         except Hata:
             return None  # bozuk ya da parolalı
 
+    @guvenli
+    def ocr_baslat(self, adlar): self._u.ocr.baslat(adlar)
+
+    @guvenli
+    def ocr_durdur(self): self._u.ocr.durdur()
+
     # --- araştırma
     @guvenli
     def tdv_ac(self, konu):
@@ -361,6 +368,7 @@ class Uygulama:
         from arastirma import Atiflar
         from guncelleme import Guncelleyici, eskiyi_sil
         from indirici import Indirici
+        from ocr import Ocr
         from tarama import SiteArama
         self.ayar = Ayarlar()
         self.dns = ag.Dns(self.ayar)
@@ -368,6 +376,7 @@ class Uygulama:
         self.gun = Guncelleyici(self.ayar)
         self.site = SiteArama()
         self.atif = Atiflar()
+        self.ocr = Ocr()
         self.gelen, self.pano = ilk_link, ""
         self._kendi_metni = ""
         self.pencere = self.kucuk = self.tepsi = None

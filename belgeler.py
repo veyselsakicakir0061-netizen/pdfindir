@@ -4,6 +4,7 @@ import ctypes
 import hashlib
 import io
 import json
+import re
 import os
 import subprocess
 import threading
@@ -141,12 +142,19 @@ def sayfa(ad, no, en=1100):
         return {"resim": _jpeg(b[no], max(400, min(int(en), 2600)), 88), "toplam": len(b)}
 
 
+def _satir_birlestir(t):
+    """Satır sonunda bölünen kelimeleri birleştirir. pdfium tireyi U+FFFE, OCR ise U+00AD ile işaretler."""
+    t = t.replace("\r\n", "\n").replace("\xa0", " ")
+    t = re.sub(r"(?<=\w)\xad[ \t]*\n[ \t]*(?=\w)", "", t.replace("\ufffe\n", "").replace("\ufffe", ""))
+    return t.replace("\xad", "-")
+
+
 def metinler(ad):
     """Sayfa sayfa metin; bir kez çıkarılır, sonra diskten okunur."""
     p = yol(ad)
     s = p.stat()
     METIN.mkdir(exist_ok=True)
-    dosya = METIN / (hashlib.sha1(f"{ad}|{s.st_size}|{s.st_mtime_ns}".encode()).hexdigest() + ".json")
+    dosya = METIN / (hashlib.sha1(f"2|{ad}|{s.st_size}|{s.st_mtime_ns}".encode()).hexdigest() + ".json")
     try:
         return json.loads(dosya.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -157,8 +165,7 @@ def metinler(ad):
         try:
             for i in range(len(b)):
                 t = b[i].get_textpage()
-                # pdfium satır sonu tiresini U+FFFE ile işaretler
-                cikti.append(t.get_text_bounded().replace("\ufffe\r\n", "").replace("\ufffe", "").replace("\r\n", "\n"))
+                cikti.append(_satir_birlestir(t.get_text_bounded()))
                 t.close()
         finally:
             b.close()
