@@ -116,6 +116,14 @@ select option{background:var(--zemin2);color:var(--yazi)}
 .sayfalar{display:flex;flex-wrap:wrap;gap:6px}
 .sayfalar button{min-width:36px;padding:3px 9px;border-radius:7px;background:var(--kat2);border:1px solid var(--cizgi);font-variant-numeric:tabular-nums}
 .sayfalar button:hover{background:var(--vurgu);color:var(--vurguyazi)}
+.cift{display:inline-flex}
+.cift button:first-child{border-radius:7px 0 0 7px}
+.cift button:last-child{border-radius:0 7px 7px 0;border-left:0;min-width:0;padding:3px 6px;color:var(--vurgu);display:grid;place-items:center}
+.cift svg.i{width:15px;height:15px}
+.atifon{margin-top:14px;padding:13px;border-radius:11px;background:var(--kat2)}
+.atifon .sira{margin:0}
+.atifon p{user-select:text;overflow-wrap:anywhere;margin:5px 0 12px}
+.atifon p:last-child{margin-bottom:0}
 #toplu{position:sticky;bottom:-40px;margin-top:20px;display:flex;gap:9px;align-items:center;background:var(--zemin2);border:1px solid var(--vurgu);border-radius:12px;padding:10px 14px;box-shadow:var(--golge);z-index:3}
 .acilir{position:fixed;z-index:30;background:var(--zemin2);border:1px solid var(--cizgi);border-radius:11px;box-shadow:var(--golge);padding:5px;min-width:180px;display:grid}
 .acilir button{padding:8px 12px;text-align:left;border-radius:7px}

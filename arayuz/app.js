@@ -33,7 +33,7 @@ const boyut = b => { if (!b) return '0 KB'; const i = b < 1048576 ? 0 : b < 1073
 const adi = ad => ad.split('\\').pop(); // bilgisayardan eklenenlerde ad, tam yoldur
 const tarih = s => new Date(s * 1000).toLocaleDateString(A.dil === 'en' ? 'en-GB' : 'tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
 const katla = s => s.replace(/[İIı]/g, 'i').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const kopyala = async m => { await api('kopyala', m); tost(T('Kopyalandı')); };
+const kopyala = async (m, h = '') => { await api('kopyala', m, h); tost(T('Kopyalandı')); };
 const mesgul = async (d, f) => { d.disabled = true; try { return await f(); } finally { d.disabled = false; } };
 
 /* ---------- iskelet ---------- */
@@ -210,13 +210,14 @@ function icCiz() {
   a.sonuc.sort((p, q) => q.tam - p.tam || q.adet - p.adet);
   const kart = s => `<section class="kart icpdf"><button class="kapak" data-ad="${kac(s.ad)}" data-n="${s.kelimeler.find(k => k.sayfalar.length).sayfalar[0][0]}" aria-label="${kac(adi(s.ad))}"><span class="yer">PDF</span></button><div style="min-width:0"><h2 title="${kac(s.ad)}">${kac(adi(s.ad))}</h2>${s.kelimeler.map((k, i) => {
     const anahtar = s.ad + '|' + i, hepsi = a.acik.has(anahtar), l = hepsi ? k.sayfalar : k.sayfalar.slice(0, 30);
-    return `<div class="ickelime"><b>${kac(k.kelime)}</b> <span class="soluk kucuk">${k.sayfalar.length ? T('% sayfada geçiyor', k.sayfalar.length) : T('geçmiyor')}</span>${k.alinti ? `<p class="soluk kucuk">${kac(k.alinti[0])}<mark>${kac(k.alinti[1])}</mark>${kac(k.alinti[2])}</p>` : ''}<div class="sayfalar">${l.map(([n, c]) => `<button data-ad="${kac(s.ad)}" data-n="${n}" title="${T('% kez', c)}">${n}</button>`).join('')}${k.sayfalar.length > l.length ? `<button data-ac="${kac(anahtar)}">${T('% sayfa daha', k.sayfalar.length - l.length)}</button>` : ''}</div></div>`; }).join('')}</div></section>`;
+    return `<div class="ickelime"><b>${kac(k.kelime)}</b> <span class="soluk kucuk">${k.sayfalar.length ? T('% sayfada geçiyor', k.sayfalar.length) : T('geçmiyor')}</span>${k.alinti ? `<p class="soluk kucuk">${kac(k.alinti[0])}<mark>${kac(k.alinti[1])}</mark>${kac(k.alinti[2])}</p>` : ''}<div class="sayfalar">${l.map(([n, c]) => `<span class="cift"><button data-ad="${kac(s.ad)}" data-n="${n}" title="${T('% kez', c)}">${n}</button><button data-atif="${n}" data-ad="${kac(s.ad)}" title="${T('Bu sayfaya atıf ekle')}" aria-label="${T('Bu sayfaya atıf ekle')}: ${n}">${ik('atif')}</button></span>`).join('')}${k.sayfalar.length > l.length ? `<button data-ac="${kac(anahtar)}">${T('% sayfa daha', k.sayfalar.length - l.length)}</button>` : ''}</div></div>`; }).join('')}</div></section>`;
   const cok = a.sonuc[0]?.kelimeler.length > 1, tam = a.sonuc.filter(s => s.tam === s.kelimeler.length), kalan = a.sonuc.filter(s => s.tam < s.kelimeler.length);
   y.innerHTML = `<p class="soluk">${a.bitti ? T('% PDF bulundu', a.sonuc.length) : T('% dosyaya bakıldı', `${a.bakilan} / ${a.toplam ?? '…'}`)}</p>`
     + (cok && tam.length ? `<h2>${T('Kelimelerin hepsi geçiyor')}</h2>` : '') + tam.map(kart).join('') + (cok && kalan.length ? `<h2>${T('Bir kısmı geçiyor')}</h2>` : '') + kalan.map(kart).join('')
     + (a.bitti && a.bos.length ? `<p class="soluk kucuk">${T('Metni olmadığı için aranamayanlar (taranmış, bozuk ya da parolalı):')} ${a.bos.map(x => kac(adi(x))).join(', ')}</p>` : '');
   $$('.kapak', y).forEach(e => gozcu.observe(e));
   $$('[data-n]', y).forEach(b => b.onclick = () => oku(b.dataset.ad, +b.dataset.n - 1));
+  $$('[data-atif]', y).forEach(b => b.onclick = () => atifKutu(b.dataset.ad, +b.dataset.atif));
   $$('[data-ac]', y).forEach(b => b.onclick = () => { a.acik.add(b.dataset.ac); icCiz(); });
 }
 function dosyaCiz() {
@@ -268,9 +269,9 @@ async function oku(ad, no, vurgu) {
   O.ad = ad; const y = $('#okuyucu'); y.hidden = false;
   y.innerHTML = `<header><button class="sim" id="okapat" aria-label="${T('Kapat')}">${ik('geri')}</button><div class="ad" title="${kac(ad)}">${kac(adi(ad))}</div><button class="sim" id="oeksi" aria-label="${T('Küçült')}">−</button><button class="sim" id="oarti" aria-label="${T('Büyüt')}">+</button></header>
   <div id="sayfayer" tabindex="0"></div><footer><div id="altyazi" hidden></div><button class="sim" id="ogeri" aria-label="${T('Önceki sayfa')}">${ik('geri')}</button><input type="number" id="ono" min="1" aria-label="${T('Sayfa')}"><span class="soluk" id="otop"></span><button class="sim" id="oileri" aria-label="${T('Sonraki sayfa')}">${ik('ileri')}</button>
-  <span style="width:18px"></span><button class="sim" id="oynat"></button><select id="ohiz" aria-label="${T('Hız')}">${[.75, 1, 1.25, 1.5, 1.75, 2].map(h => `<option value="${h}" ${h === A.hiz ? 'selected' : ''}>${h.toLocaleString(A.dil)}×</option>`).join('')}</select><select id="odil" aria-label="${T('Sesli okuma dili')}"><option value="tr">Türkçe</option><option value="en">English</option></select></footer>`;
+  <button class="d mini" id="oatif">${T('Atıf ekle')}</button><span style="width:18px"></span><button class="sim" id="oynat"></button><select id="ohiz" aria-label="${T('Hız')}">${[.75, 1, 1.25, 1.5, 1.75, 2].map(h => `<option value="${h}" ${h === A.hiz ? 'selected' : ''}>${h.toLocaleString(A.dil)}×</option>`).join('')}</select><select id="odil" aria-label="${T('Sesli okuma dili')}"><option value="tr">Türkçe</option><option value="en">English</option></select></footer>`;
   $('#odil').value = A.ses_dili;
-  $('#okapat').onclick = kapat; $('#oeksi').onclick = () => { O.en = Math.max(400, O.en - 150); goster(O.no); }; $('#oarti').onclick = () => { O.en = Math.min(2400, O.en + 150); goster(O.no); };
+  $('#oatif').onclick = () => atifKutu(O.ad, O.no + 1); $('#okapat').onclick = kapat; $('#oeksi').onclick = () => { O.en = Math.max(400, O.en - 150); goster(O.no); }; $('#oarti').onclick = () => { O.en = Math.min(2400, O.en + 150); goster(O.no); };
   $('#ogeri').onclick = () => atla(O.no - 1); $('#oileri').onclick = () => atla(O.no + 1); $('#ono').onchange = e => atla(e.target.value - 1);
   $('#oynat').onclick = oynatDegis; $('#ohiz').onchange = e => { A.hiz = +e.target.value; S.playbackRate = A.hiz; api('ayarla', 'hiz', A.hiz); };
   $('#odil').onchange = e => { A.ses_dili = e.target.value; api('ayarla', 'ses_dili', A.ses_dili); if (O.okuyor) seslendir(O.no, O.i); };
@@ -332,7 +333,7 @@ function araCiz() {
 
 /* ---------- araştır ---------- */
 let aSekme = 'tdv', islenen = null, konu = '';
-const ALAN = { yazar: 'Yazar', baslik: 'Başlık', eser: 'Eser / dergi', yer: 'Basım yeri', yayinevi: 'Yayınevi', yil: 'Yıl', cilt: 'Cilt', sayi: 'Sayı', sayfa: 'Sayfa', url: 'Link', erisim: 'Erişim tarihi' };
+const ALAN = { yazar: 'Yazar', baslik: 'Başlık', eser: 'Eser / dergi', yer: 'Basım yeri', yayinevi: 'Yayınevi', yil: 'Yıl', cilt: 'Cilt', sayi: 'Sayı', sayfa: 'Sayfa', aralik: 'Kaynakçadaki sayfa aralığı', url: 'Link', erisim: 'Erişim tarihi' };
 function ekArastir() {
   ana(bas('Araştır', '', `<div class="sekmeler">${[['tdv', 'TDV İslâm Ansiklopedisi'], ['makale', 'Makaleler'], ['atif', 'Chicago atıf']].map(([k, a]) => `<button data-a="${k}" aria-pressed="${k === aSekme}">${T(a)}</button>`).join('')}</div>`) + '<div id="ag"></div>');
   $$('[data-a]').forEach(b => b.onclick = () => { aSekme = b.dataset.a; ekArastir(); }); ({ tdv: aTdv, makale: aMakale, atif: aAtif })[aSekme]();
@@ -358,21 +359,38 @@ function aMakale() {
 }
 async function atifDuzenle(k = {}) {
   const y = await kutu(`<h2>${T('Atıf bilgileri')}</h2><div class="form"><label class="alan">${T('Tür')}<select name="tur">${[['ansiklopedi', 'Ansiklopedi maddesi'], ['kitap', 'Kitap'], ['makale', 'Makale']].map(([d, a]) => `<option value="${d}" ${k.tur === d ? 'selected' : ''}>${T(a)}</option>`).join('')}</select></label>${Object.entries(ALAN).map(([a, e]) => `<label class="alan">${T(e)}<input type="text" name="${a}" value="${kac(k[a])}"></label>`).join('')}</div><p class="soluk kucuk" style="margin:10px 0 0">${T('Birden çok yazarı noktalı virgülle ayırın.')}</p>`, T('Kaydet'));
-  if (!y) return; await api('atif_kaydet', { ...y, id: k.id }); aSekme = 'atif'; ekArastir();
+  if (!y) return; await api('atif_kaydet', { ...y, id: k.id, pdf: k.pdf }); aSekme = 'atif'; ekArastir();
+}
+const TURALAN = { kitap: ['yazar', 'baslik', 'yer', 'yayinevi', 'yil', 'sayfa'], makale: ['yazar', 'baslik', 'eser', 'cilt', 'sayi', 'yil', 'sayfa', 'aralik', 'url'], ansiklopedi: ['yazar', 'baslik', 'eser', 'yer', 'yayinevi', 'yil', 'cilt', 'sayfa', 'aralik', 'url'] };
+async function atifKutu(ad, no) { // bir PDF'in seçilen sayfasına dipnot ve kaynakça
+  const ilk = await api('pdf_kunye', ad, no), k = $('#kutu');
+  k.innerHTML = `<form><h2>${T('% numaralı sayfaya atıf', no)}</h2><p class="soluk kucuk" style="overflow-wrap:anywhere">${kac(adi(ad))}</p>
+  <div class="form"><label class="alan">${T('Tür')}<select name="tur">${[['kitap', 'Kitap'], ['makale', 'Makale'], ['ansiklopedi', 'Ansiklopedi maddesi']].map(([d, a]) => `<option value="${d}" ${ilk.tur === d ? 'selected' : ''}>${T(a)}</option>`).join('')}</select></label>${Object.entries(ALAN).filter(([a]) => a !== 'erisim').map(([a, e]) => `<label class="alan" data-alan="${a}">${T(e)}<input type="text" name="${a}" value="${kac(ilk[a])}"></label>`).join('')}</div>
+  <p class="soluk kucuk" style="margin:10px 0 0">${T('Künye bu PDF için hatırlanır. Kitapta basılı sayfa numarası farklıysa düzeltin, sonraki sayfalar da ona göre gelir. Birden çok yazarı noktalı virgülle ayırın.')}</p>
+  <div class="atifon"><div class="sira"><b class="esnek">${T('Dipnot')}</b><button type="button" class="d mini" data-kop="dipnot">${T('Kopyala')}</button></div><p id="ondip"></p><div class="sira"><b class="esnek">${T('Kaynakça')}</b><button type="button" class="d mini" data-kop="kaynakca">${T('Kopyala')}</button></div><p id="onkay"></p></div>
+  <div class="sira"><button type="button" class="d" id="akap">${T('Kapat')}</button><button class="d ana">${T('Atıflara kaydet')}</button></div></form>`;
+  const f = $('form', k); let y = {}, istekNo = 0;
+  const veri = () => { const v = Object.fromEntries(new FormData(f)), izin = TURALAN[v.tur]; for (const a in ALAN) if (!izin.includes(a)) v[a] = ''; return { ...v, pdf: ad }; };
+  const ciz = async () => { const n = ++istekNo, v = veri(); $$('[data-alan]', f).forEach(e => e.hidden = !TURALAN[v.tur].includes(e.dataset.alan)); const r = await api('atif_onizle', v); if (n !== istekNo) return; y = r; $('#ondip').innerHTML = r.dipnot_html; $('#onkay').innerHTML = r.kaynakca_html; };
+  const sakla = () => api('pdf_kunye_kaydet', ad, veri(), no);
+  f.oninput = ciz; $('#akap').onclick = () => k.close();
+  $$('[data-kop]', f).forEach(b => b.onclick = async () => { await ciz(); await sakla(); await kopyala(y[b.dataset.kop], y[b.dataset.kop + '_html']); const m = b.textContent; b.textContent = T('Kopyalandı'); setTimeout(() => b.textContent = m, 1500); });
+  f.onsubmit = async e => { e.preventDefault(); await api('atif_kaydet', veri()); await sakla(); k.close(); tost(T('Atıf kaydedildi.'), { dugme: T('Atıfları göster'), is: () => { if (!$('#okuyucu').hidden) kapat(); aSekme = 'atif'; git('arastir'); } }); };
+  k.onclose = null; await ciz(); k.showModal();
 }
 async function aAtif() {
   const l = await api('atiflar'); if (aSekme !== 'atif' || !$('#ag')) return;
-  $('#ag').innerHTML = `<div class="sira" style="margin-bottom:16px"><button class="d ana" id="ay">${T('Atıf ekle')}</button>${l.length ? `<button class="d" id="ad">${T('Bütün dipnotları kopyala')}</button><button class="d" id="ab">${T('Bütün kaynakçayı kopyala')}</button>` : ''}</div>` + (l.length ? `<section class="kart">${l.map((k, i) => `<div class="atif"><div class="soluk kucuk">${T('Dipnot')}</div><p>${kac(k.dipnot)}</p><div class="soluk kucuk">${T('Kaynakça')}</div><p>${kac(k.kaynakca)}</p><div class="sira"><button class="d mini" data-k="dipnot" data-i="${i}">${T('Dipnotu kopyala')}</button><button class="d mini" data-k="kaynakca" data-i="${i}">${T('Kaynakçayı kopyala')}</button><button class="d mini" data-k="duz" data-i="${i}">${T('Düzenle')}</button><button class="d mini kotu" data-k="sil" data-i="${i}">${T('Sil')}</button></div></div>`).join('')}</section>` : `<div class="bos">${ZEMIN}<p>${T('Kayıtlı atıf yok.')}</p></div>`);
+  $('#ag').innerHTML = `<div class="sira" style="margin-bottom:16px"><button class="d ana" id="ay">${T('Atıf ekle')}</button>${l.length ? `<button class="d" id="ad">${T('Bütün dipnotları kopyala')}</button><button class="d" id="ab">${T('Bütün kaynakçayı kopyala')}</button>` : ''}</div>` + (l.length ? `<section class="kart">${l.map((k, i) => `<div class="atif"><div class="soluk kucuk">${T('Dipnot')}</div><p>${k.dipnot_html}</p><div class="soluk kucuk">${T('Kaynakça')}</div><p>${k.kaynakca_html}</p><div class="sira"><button class="d mini" data-k="dipnot" data-i="${i}">${T('Dipnotu kopyala')}</button><button class="d mini" data-k="kaynakca" data-i="${i}">${T('Kaynakçayı kopyala')}</button><button class="d mini" data-k="duz" data-i="${i}">${T('Düzenle')}</button><button class="d mini kotu" data-k="sil" data-i="${i}">${T('Sil')}</button></div></div>`).join('')}</section>` : `<div class="bos">${ZEMIN}<p>${T('Kayıtlı atıf yok.')}</p></div>`);
   $('#ay').onclick = () => atifDuzenle({ tur: 'kitap' });
-  if (l.length) { $('#ad').onclick = () => kopyala(l.map((k, i) => `${i + 1}. ${k.dipnot}`).join('\n')); $('#ab').onclick = () => kopyala(l.map(k => k.kaynakca).join('\n')); }
-  $$('[data-k]').forEach(b => b.onclick = async () => { const k = l[b.dataset.i], i = b.dataset.k; if (i === 'duz') atifDuzenle(k); else if (i === 'sil') { await api('atif_sil', k.id); aAtif(); } else kopyala(k[i]); });
+  if (l.length) { const p = x => x.map(s => `<p>${s}</p>`).join(''), dn = [...l].sort((a, b) => a.no - b.no), kn = [...new Map(l.map(k => [k.kaynakca, k.kaynakca_html]))]; $('#ad').onclick = () => kopyala(dn.map((k, i) => `${i + 1}. ${k.dipnot}`).join('\n'), p(dn.map((k, i) => `${i + 1}. ${k.dipnot_html}`))); $('#ab').onclick = () => kopyala(kn.map(x => x[0]).join('\n'), p(kn.map(x => x[1]))); }
+  $$('[data-k]').forEach(b => b.onclick = async () => { const k = l[b.dataset.i], i = b.dataset.k; if (i === 'duz') atifDuzenle(k); else if (i === 'sil') { await api('atif_sil', k.id); aAtif(); } else kopyala(k[i], k[i + '_html']); });
 }
 
 /* ---------- özellikler, ayarlar ---------- */
 function ekOzellik() {
   const g = [['İndirme', ['PDF linki yapıştırma, sürükleme ya da tarayıcıdan gönderme', 'Bağlantı kopunca bekleme ve kaldığı yerden devam', 'Drive, Docs, Dropbox, GitHub ve arXiv linkleri', 'Bir sayfada ya da bütün sitede PDF arama', 'Link açılmazsa İnternet Arşivi kopyasını kendiliğinden bulma', 'Aynı dosya uyarısı, yalnızca Wi-Fi ile indirme']],
   ['Dosyalar', ['PDF ve diğer belgeler için ayrı listeler', 'Ada göre ya da PDF\'nin içinde arama, favoriler, kapaklar', 'Ad değiştirme, paylaşma, yazdırma, silme', 'Toplu seçim']],
-  ['Okuma ve araştırma', ['Türkçe ve İngilizce sesli okuma', 'Kulaklık ve klavye medya düğmeleri', 'PDF metinlerinde sayfa numaralı arama', 'TDV maddesi inceleme ve makale arama', 'Chicago dipnot ve kaynakça']],
+  ['Okuma ve araştırma', ['Türkçe ve İngilizce sesli okuma', 'Kulaklık ve klavye medya düğmeleri', 'PDF metinlerinde sayfa numaralı arama', 'TDV maddesi inceleme ve makale arama', 'PDF sayfasına Chicago dipnotu ve kaynakça']],
   ['Uygulama', ['Koyu ve açık tema, Türkçe ve İngilizce', 'Uygulama içinden güncelleme', 'Mini pencere ve saatin yanındaki simge', 'Bu ay, geçen ay ve toplam istatistik']]];
   ana(bas('Özellikler', '') + `<section class="kart uclu" id="ist"></section><div class="ozellik">${g.map(([b, l]) => `<section class="kart" style="margin:0"><h2>${T(b)}</h2><ul>${l.map(x => `<li>${T(x)}</li>`).join('')}</ul></section>`).join('')}</div>`);
   api('istatistik').then(i => { if ($('#ist')) $('#ist').innerHTML = [['Bu ay', i.bu], ['Geçen ay', i.gecen], ['Toplam', i.toplam]].map(([a, x]) => `<div><span class="soluk">${T(a)}</span><strong>${T('% dosya', x.adet)}</strong><span class="soluk">${boyut(x.bayt)}</span></div>`).join(''); });

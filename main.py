@@ -98,8 +98,8 @@ class Api:
             os.startfile(hedef)
 
     @guvenli
-    def kopyala(self, metin):
-        self._u.panoya_yaz(metin)
+    def kopyala(self, metin, html=""):
+        self._u.panoya_yaz(metin, html)
 
     @guvenli
     def js_hata(self, metin):
@@ -201,7 +201,9 @@ class Api:
     @guvenli
     def adlandir(self, ad, yeni):
         import belgeler
-        return belgeler.adlandir(self._u.ayar, ad, yeni)
+        yeni = belgeler.adlandir(self._u.ayar, ad, yeni)
+        self._u.atif.pdf_tasi(ad, yeni)
+        return yeni
 
     @guvenli
     def sil(self, adlar):
@@ -283,6 +285,17 @@ class Api:
 
     @guvenli
     def atif_kaydet(self, k): self._u.atif.kaydet(k)
+
+    @guvenli
+    def atif_onizle(self, k):
+        import arastirma
+        return arastirma.yaz(k)
+
+    @guvenli
+    def pdf_kunye(self, ad, no): return self._u.atif.pdf_kunye(ad, int(no))
+
+    @guvenli
+    def pdf_kunye_kaydet(self, ad, k, no): self._u.atif.pdf_kaydet(ad, k, int(no))
 
     @guvenli
     def atif_sil(self, i): self._u.atif.sil(i)
@@ -447,13 +460,24 @@ class Uygulama:
         self.kucuk.events.closed += lambda: setattr(self, "kucuk", None)
 
     # --- pano
-    def panoya_yaz(self, metin):
+    @staticmethod
+    def _html_pano(govde):
+        """Windows'un "HTML Format" biçimi; Word italikleri buradan alır."""
+        bas = "Version:0.9\r\nStartHTML:{:010}\r\nEndHTML:{:010}\r\nStartFragment:{:010}\r\nEndFragment:{:010}\r\n"
+        on, son = b"<html><body><!--StartFragment-->", b"<!--EndFragment--></body></html>"
+        ic, n = govde.encode("utf-8"), len(bas.format(0, 0, 0, 0))
+        a = n + len(on)
+        return bas.format(n, a + len(ic) + len(son), a, a + len(ic)).encode() + on + ic + son + b"\0"
+
+    def panoya_yaz(self, metin, html=""):
         self._kendi_metni = metin
         u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
         k32.GlobalAlloc.restype = k32.GlobalLock.restype = ctypes.c_void_p
         k32.GlobalLock.argtypes = k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
         u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
-        b = (metin + "\0").encode("utf-16-le")
+        icerik = [(13, (metin + "\0").encode("utf-16-le"))]
+        if html:
+            icerik.append((u32.RegisterClipboardFormatW("HTML Format"), self._html_pano(html)))
         for _ in range(10):
             if u32.OpenClipboard(None):
                 break
@@ -462,10 +486,11 @@ class Uygulama:
             raise Hata("Pano meşgul, yeniden deneyin.")
         try:
             u32.EmptyClipboard()
-            h = k32.GlobalAlloc(2, len(b))
-            ctypes.memmove(k32.GlobalLock(h), b, len(b))
-            k32.GlobalUnlock(h)
-            u32.SetClipboardData(13, h)
+            for tur, b in icerik:
+                h = k32.GlobalAlloc(2, len(b))
+                ctypes.memmove(k32.GlobalLock(h), b, len(b))
+                k32.GlobalUnlock(h)
+                u32.SetClipboardData(tur, h)
         finally:
             u32.CloseClipboard()
 

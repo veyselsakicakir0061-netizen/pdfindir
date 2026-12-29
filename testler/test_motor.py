@@ -299,6 +299,29 @@ def test_atif():
     assert [x["yazar"].split()[1] for x in at.hepsi()] == ["Çelik", "Demir", "Işık", "Şahin", "Zeki"]
 
 
+def test_pdf_atif():
+    (ortak.INDIRILENLER / "Klasik_Çağ.pdf").write_bytes(KUCUK)
+    at = arastirma.Atiflar()
+    k = at.pdf_kunye("Klasik_Çağ.pdf", 1)
+    assert k["baslik"] == "Klasik Çağ" and k["sayfa"] == "1" and not k["kayitli"], k
+    k.update(yazar="Halil İnalcık", baslik="Klasik Çağ", yer="İstanbul", yayinevi="YKY", yil="2003", sayfa="45", pdf="Klasik_Çağ.pdf")
+    y = arastirma.yaz(k)
+    assert y["dipnot_html"] == "Halil İnalcık, <i>Klasik Çağ</i> (İstanbul: YKY, 2003), 45.", y
+    assert y["kaynakca_html"] == "İnalcık, Halil. <i>Klasik Çağ</i>. İstanbul: YKY, 2003.", y
+    at.pdf_kaydet("Klasik_Çağ.pdf", k, 1)
+    at = arastirma.Atiflar()
+    s = at.pdf_kunye("Klasik_Çağ.pdf", 3)
+    assert s["sayfa"] == "47" and s["yazar"] == "Halil İnalcık" and s["kayitli"]  # basılı numara farkı hatırlanır
+    at.pdf_tasi("Klasik_Çağ.pdf", "yeni.pdf")
+    assert "yeni.pdf" in at.pdfler
+    m = arastirma.yaz({"tur": "makale", "yazar": "A B", "baslik": "C <x>", "eser": "D", "sayfa": "7", "aralik": "5-20", "pdf": "x"})
+    assert m["dipnot"].endswith(": 7.") and m["kaynakca"].endswith(": 5-20.") and "&lt;x&gt;" in m["dipnot_html"]
+    import main
+    h = main.Uygulama._html_pano("<i>Çağ</i>")
+    a, z = (int(re.search(x + rb":(\d+)", h)[1]) for x in (b"StartFragment", b"EndFragment"))
+    assert h[a:z].decode() == "<i>Çağ</i>"
+
+
 def test_guncelleme():
     s = guncelleme.surum_sayisi
     assert s("v1.10.0") > s("1.9.9")
