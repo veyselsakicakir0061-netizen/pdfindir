@@ -52,7 +52,7 @@ function tema() { document.documentElement.dataset.tema = A.tema; document.docum
 let mod = 'link', bulunan = [], sayfaBulunan = null;
 function ekIndir() {
   const cent = Array.from({ length: 48 }, (_, i) => `<path class="cent" d="M89 ${i % 6 ? 12 : 9}v${i % 6 ? 4 : 8}" transform="rotate(${i * 7.5} 89 89)"/>`).join('');
-  ana(bas('İndir', T('Dosyalar % klasörüne iner.', `<b>indirilenler</b>`), `<button class="d" id="mini">${T('Mini pencere')}</button><button class="d" id="klasor">${T('Klasörü aç')}</button>`) + `
+  ana(bas('İndir', T('Dosyalar % klasörüne iner.', `<b>${kac(B.klasor.split('\\').slice(-3).join(' › '))}</b>`), `<button class="d" id="mini">${T('Mini pencere')}</button><button class="d" id="klasor">${T('Klasörü aç')}</button>`) + `
   <section class="kart" id="hedef"><div>
     <div class="sekmeler" style="margin-bottom:13px">${[['link', 'Link'], ['sayfa', 'Sayfada PDF bul'], ['site', 'Sitede PDF ara']].map(([k, a]) => `<button data-m="${k}" aria-pressed="${k === mod}">${T(a)}</button>`).join('')}</div>
     <textarea id="link" aria-label="Link" spellcheck="false"></textarea>
@@ -196,7 +196,7 @@ function modGiris() {
 }
 function bosCiz(l) {
   const olmadi = D.ocr?.olmadi || [], yap = l.filter(x => !olmadi.includes(x)), olmaz = l.filter(x => olmadi.includes(x)), ad = x => `<p class="kucuk" style="overflow-wrap:anywhere">${x.map(y => kac(adi(y))).join('<br>')}</p>`;
-  return `<section class="kart"><h2>${T('Aranamayan PDF\'ler')}</h2>${yap.length ? `<p class="soluk kucuk">${T('Bunlarda aranabilir metin yok. OCR yaparsanız listede yerlerine aranabilir olanları geçer. Yeni dosyalar Belgeler içindeki OCR PDF\'ler klasörüne konur, asıl dosyalar yerinde kalır.')}</p>${ad(yap)}<button class="d ana mini" data-ocr="${kac(JSON.stringify(yap))}">${T('Hepsine OCR uygula')}</button>` : ''}${olmaz.length ? `<p class="soluk kucuk">${T('OCR denendi, okunabilir yazı bulunamadı:')}</p>${ad(olmaz)}` : ''}</section>`;
+  return `<section class="kart"><h2>${T('Aranamayan PDF\'ler')}</h2>${yap.length ? `<p class="soluk kucuk">${T('Bunlarda aranabilir metin yok. OCR yaparsanız listede yerlerine aranabilir olanları geçer. Yeni dosyalar Belgeler › PDF Uygulaması › OCR PDF\'ler klasörüne konur, asıl dosyalar yerinde kalır.')}</p>${ad(yap)}<button class="d ana mini" data-ocr="${kac(JSON.stringify(yap))}">${T('Hepsine OCR uygula')}</button>` : ''}${olmaz.length ? `<p class="soluk kucuk">${T('OCR denendi, okunabilir yazı bulunamadı:')}</p>${ad(olmaz)}` : ''}</section>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-ocr]'); if (b) mesgul(b, () => ocr(JSON.parse(b.dataset.ocr))); });
 async function ocr(l) { await api('ocr_baslat', l); await yenile(); }

@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import requests
@@ -20,11 +21,13 @@ def surum_sayisi(s):
 
 def eskiyi_sil():
     if ortak.EXE:
-        for ek in (".eski", ".yeni"):
+        Path(str(ortak.EXE) + ".yeni").unlink(missing_ok=True)
+        for _ in range(20):  # önceki sürüm kapanırken dosyasını kısa süre tutar
             try:
-                Path(str(ortak.EXE) + ek).unlink(missing_ok=True)
+                Path(str(ortak.EXE) + ".eski").unlink(missing_ok=True)
+                return
             except OSError:
-                pass
+                time.sleep(1)
 
 
 def degistir(exe, yeni):

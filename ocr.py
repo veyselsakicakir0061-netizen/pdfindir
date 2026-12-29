@@ -1,7 +1,7 @@
 """Taranmış PDF'lere aranabilir metin ekler (OCR).
 
 Tanımayı Windows'un kendi motoru yapar, belge bilgisayardan çıkmaz. Asıl dosyaya dokunulmaz;
-tanınan metin görünmez yazı olarak Belgeler\\OCR PDF'ler klasöründeki bir kopyaya konur.
+tanınan metin görünmez yazı olarak uygulamanın OCR PDF'ler klasöründeki bir kopyaya konur.
 """
 import asyncio
 import ctypes
@@ -19,7 +19,7 @@ import pypdfium2.raw as c
 from PIL import Image
 
 import belgeler
-from ortak import DONMUS, KOK, VERI, Hata, istisna_yaz
+from ortak import KOK, VERI, Hata, istisna_yaz
 
 SAGDAN = ("ar", "fa", "ur", "he", "ps", "ug", "sd", "yi")
 EN_BUYUK = 5000
@@ -248,14 +248,8 @@ def isle(ad, dil, ilerle, iptal):
 
 
 def klasor():
-    """Belgeler\\OCR PDF'ler; yazılabildiği baştan denenir."""
-    if DONMUS:
-        t = ctypes.create_unicode_buffer(260)
-        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, t) or not t.value:  # 5: Belgeler
-            raise Hata("Belgeler klasörüne yazılamadı. Boş alanı ve klasör iznini denetleyin.")
-        k = Path(t.value) / "OCR PDF'ler"
-    else:
-        k = KOK / "Belgeler" / "OCR PDF'ler"
+    """Uygulama klasöründeki OCR PDF'ler; yazılabildiği baştan denenir."""
+    k = KOK / "OCR PDF'ler"
     try:
         k.mkdir(parents=True, exist_ok=True)
         deneme = k / "~pdfindir.tmp"

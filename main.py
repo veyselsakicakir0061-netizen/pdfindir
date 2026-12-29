@@ -10,7 +10,7 @@ import urllib.parse
 import winreg
 
 import ortak
-from ortak import INDIRILENLER, KAYNAK, Ayarlar, Hata, hata_yaz, istisna_yaz
+from ortak import KAYNAK, Ayarlar, Hata, hata_yaz, istisna_yaz
 
 KAPI = 48731
 SELAM = b"PDFINDIR1 "
@@ -58,7 +58,7 @@ class Api:
     def baslangic(self):
         import ag
         u = self._u
-        return {"ayar": u.ayar.disari(), "surum": ortak.SURUM, "klasor": str(INDIRILENLER),
+        return {"ayar": u.ayar.disari(), "surum": ortak.SURUM, "klasor": str(ortak.INDIRILENLER),
                 "saglayici": {k: {"ad": v["ad"], "ip": v["ip"][0]} for k, v in ag.SAGLAYICI.items()}}
 
     @guvenli
@@ -93,7 +93,7 @@ class Api:
 
     @guvenli
     def ac(self, hedef):
-        izinli = {"klasor": str(INDIRILENLER), "ses": "ms-settings:speech"}
+        izinli = {"klasor": str(ortak.INDIRILENLER), "ses": "ms-settings:speech"}
         if hedef in izinli:
             os.startfile(izinli[hedef])
         elif hedef.startswith(("https://", "http://")):
@@ -382,7 +382,7 @@ class Uygulama:
         self._kendi_metni = ""
         self.pencere = self.kucuk = self.tepsi = None
         self._cikiyor = False
-        eskiyi_sil()
+        threading.Thread(target=eskiyi_sil, daemon=True).start()
 
     def ocr_bitti(self, asil, kopya):
         """Favori işareti ve yazılmış künye OCR'li kopyaya geçer."""
@@ -458,7 +458,7 @@ class Uygulama:
             pystray.MenuItem(t("Mini pencere", "Mini window"), lambda *_: self.widget_ac()),
             pystray.MenuItem(t("DNS koruması", "DNS protection"), lambda *_: self.dns_degistir(not self.ayar["dns_acik"]),
                              checked=lambda _: self.ayar["dns_acik"]),
-            pystray.MenuItem(t("İndirilenler klasörü", "Downloads folder"), lambda *_: os.startfile(INDIRILENLER)),
+            pystray.MenuItem(t("İndirilenler klasörü", "Downloads folder"), lambda *_: os.startfile(ortak.INDIRILENLER)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(t("Çıkış", "Quit"), self.cik)))
         self.tepsi.run_detached()
@@ -577,7 +577,6 @@ class Uygulama:
 
 def main():
     link = link_argumani()
-    ortak.klasorleri_kur()
     ortak.kancalari_kur()
     sunucu = None
     for _ in range(20 if "--yenilendi" in sys.argv else 1):
@@ -598,6 +597,8 @@ def main():
                                          "PDFindir", 0x10)
         return
     try:
+        ortak.yerles()
+        ortak.klasorleri_kur()
         Uygulama(link).calistir(sunucu)
     except Exception:
         istisna_yaz("ÇÖKME")
