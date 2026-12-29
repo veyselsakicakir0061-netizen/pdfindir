@@ -77,6 +77,10 @@ def sayfada_bul(url):
     return ayristir(son, veri)[0]
 
 
+class KopyaYok(Hata):
+    """Arşive ulaşıldı ama kopya yok."""
+
+
 class SiteArama:
     def __init__(self):
         self.d = {"calisiyor": False, "sayfa": 0, "kuyruk": 0, "bulunan": [], "hata": "", "bitti": False}
@@ -166,16 +170,26 @@ class SiteArama:
                 kuyruk.append(u)
 
 
+def en_iyi_kopya(satirlar):
+    """En yeni sağlam kayıt; PDF varsa PDF. Arşivdeki boş ve yarım kayıtları eler."""
+    boy = lambda x: int(x[3]) if x[3].isdigit() else 0
+    pdf = [x for x in satirlar if "pdf" in x[2]] or satirlar
+    sinir = max([1200] + [boy(x) // 10 for x in pdf])
+    return next((x for x in reversed(pdf) if boy(x) >= sinir), None)
+
+
 def arsivde_bul(url):
     s = _oturum()
     try:
         r = s.get("https://web.archive.org/cdx/search/cdx", timeout=40,
-                  params={"url": url, "output": "json", "filter": "statuscode:200", "limit": "-5", "fl": "timestamp,original,mimetype"})
+                  params={"url": url, "output": "json", "filter": ["statuscode:200", "!mimetype:text/html"], "limit": "-60",
+                          "fl": "timestamp,original,mimetype,length"})
         r.raise_for_status()
         satir = r.json()[1:] if r.text.strip() else []
     except (requests.RequestException, ValueError) as e:
         raise Hata("İnternet Arşivi şu an yanıt vermiyor.") from e
-    if not satir:
-        raise Hata("İnternet Arşivi'nde bu linkin kopyası yok.")
-    zaman, asil, _ = next((x for x in reversed(satir) if "pdf" in x[2]), satir[-1])
+    secilen = en_iyi_kopya(satir)
+    if not secilen:
+        raise KopyaYok("İnternet Arşivi'nde bu linkin kopyası yok.")
+    zaman, asil = secilen[:2]
     return {"url": f"https://web.archive.org/web/{zaman}id_/{asil}", "tarih": f"{zaman[6:8]}.{zaman[4:6]}.{zaman[:4]}"}

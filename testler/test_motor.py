@@ -97,6 +97,8 @@ class S(http.server.BaseHTTPRequestHandler):
             h = {"/": '<a href="/alt">alt</a><a href="/yasak">y</a><a href="/ic.pdf">Tasavvuf <b>kitabı</b></a>',
                  "/alt": '<a href="baska.pdf?x=1">Fıkıh</a><a href="/">ana</a>', "/yasak": '<a href="/gizli.pdf">g</a>'}[y]
             self.yolla(200, ("<!doctype html><html>" + h).encode(), "text/html; charset=utf-8")
+        elif y == "/sahte.pdf":
+            self.yolla(200, b"<html>ana sayfa", "text/html")
         else:
             self.yolla(404, b"yok", "text/plain")
 
@@ -132,6 +134,16 @@ def test_linkler():
 
 
 def test_indirme():
+    def yanitsiz(url):
+        raise ortak.Hata("yanıt yok")
+    asil, tarama.arsivde_bul = tarama.arsivde_bul, yanitsiz
+    try:
+        indirme_adimlari()
+    finally:
+        tarama.arsivde_bul = asil
+
+
+def indirme_adimlari():
     i = Indirici(ortak.Ayarlar())
     al = lambda k: next(r for r in i.liste if r["id"] == k)
     ind = ortak.INDIRILENLER
@@ -163,6 +175,30 @@ def test_indirme():
     assert not (ind / "yavas.pdf").exists() and not (ortak.VERI / "parca" / (w + ".part")).exists()
     assert i.istatistik()["bu"]["adet"] == 3
     assert i.izleri_sil() == 5 and (ind / "kopan.pdf").exists()
+
+
+def test_arsiv():
+    k = lambda *l: tarama.en_iyi_kopya([[z, "u", t, b] for z, t, b in l])
+    p = "application/pdf"
+    assert k(("1", p, "4664175"), ("2", p, "4617585"), ("3", "text/plain", "9000000"), ("4", p, "812"))[0] == "2"
+    assert k(("1", p, "812")) is None and k() is None
+    i = Indirici(ortak.Ayarlar())
+    al = lambda k: next(r for r in i.liste if r["id"] == k)
+
+    def sahte(url):
+        if "kopyasiz" in url:
+            raise tarama.KopyaYok("yok")
+        if "mesgularsiv" in url:
+            raise ortak.Hata("İnternet Arşivi şu an yanıt vermiyor.")
+        return {"url": U + "/adli", "tarih": "01.02.2020"}
+    asil, tarama.arsivde_bul = tarama.arsivde_bul, sahte
+    try:
+        s, h, y, m = (i.ekle(U + x)["id"] for x in ("/silinen.pdf", "/sahte.pdf", "/kopyasiz.pdf", "/mesgularsiv.pdf"))
+        bekle(lambda: al(s)["durum"] == al(h)["durum"] == "bitti" and al(y)["durum"] == al(m)["durum"] == "hata")
+        assert al(s)["arsiv"] == "01.02.2020" and al(y)["kod"] == "yok" and al(m)["kod"] == "silinmis"
+        assert "ayni" in i.ekle(U + "/silinen.pdf")
+    finally:
+        tarama.arsivde_bul = asil
 
 
 def test_tarama():
