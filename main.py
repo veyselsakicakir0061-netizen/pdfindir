@@ -1,4 +1,4 @@
-"""PDFindir — pencere, tepsi simgesi ve arayüz köprüsü."""
+"""Sahaf — pencere, tepsi simgesi ve arayüz köprüsü."""
 import ctypes
 import functools
 import os
@@ -29,8 +29,8 @@ def baska_kopya(mesaj):
 
 def link_argumani():
     for a in sys.argv[1:]:
-        if a.lower().startswith("pdfindir:"):
-            a = urllib.parse.unquote(a[9:]).lstrip("/")
+        if a.lower().startswith(("sahaf:", "pdfindir:")):  # ikincisi eski ad
+            a = urllib.parse.unquote(a.split(":", 1)[1]).lstrip("/")
         if a.startswith(("http://", "https://")):
             return a[:4000]
     return ""
@@ -253,11 +253,6 @@ class Api:
         return ses.sesler()
 
     @guvenli
-    def icinde_ara(self, kelime, adlar):
-        import belgeler
-        return belgeler.ara(kelime, adlar)
-
-    @guvenli
     def sayfalarda_ara(self, metin, ad):
         import belgeler
         belgeler.kelimeleri_ayir(metin)
@@ -352,15 +347,15 @@ class Api:
 
     @guvenli
     def tarayici_bagla(self):
-        """pdfindir: adreslerini bu exe'ye bağlar (yalnızca bu kullanıcı için)."""
+        """sahaf: adreslerini bu exe'ye bağlar (yalnızca bu kullanıcı için)."""
         if not ortak.DONMUS:
             raise Hata("Bu özellik yalnızca exe sürümünde çalışır.")
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\pdfindir") as k:
-            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:PDFindir")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\sahaf") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:Sahaf")
             winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\pdfindir\shell\open\command") as k:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\sahaf\shell\open\command") as k:
             winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{ortak.EXE}" "%1"')
-        self._u.panoya_yaz("javascript:location.href='pdfindir:'+encodeURIComponent(location.href)")
+        self._u.panoya_yaz("javascript:location.href='sahaf:'+encodeURIComponent(location.href)")
 
 
 class Uygulama:
@@ -426,7 +421,7 @@ class Uygulama:
 
     def bildir(self, tr, en):
         try:
-            self.tepsi.notify(tr if self.ayar["dil"] == "tr" else en, "PDFindir")
+            self.tepsi.notify(tr if self.ayar["dil"] == "tr" else en, "Sahaf")
         except Exception:
             istisna_yaz("Bildirim")
 
@@ -453,7 +448,7 @@ class Uygulama:
         import pystray
         from PIL import Image
         t = lambda tr, en: lambda _: tr if self.ayar["dil"] == "tr" else en
-        self.tepsi = pystray.Icon("PDFindir", Image.open(KAYNAK / "arayuz" / "simge.png"), "PDFindir", pystray.Menu(
+        self.tepsi = pystray.Icon("Sahaf", Image.open(KAYNAK / "arayuz" / "simge.png"), "Sahaf", pystray.Menu(
             pystray.MenuItem(t("Aç", "Open"), lambda *_: self.goster(), default=True),
             pystray.MenuItem(t("Mini pencere", "Mini window"), lambda *_: self.widget_ac()),
             pystray.MenuItem(t("DNS koruması", "DNS protection"), lambda *_: self.dns_degistir(not self.ayar["dns_acik"]),
@@ -470,7 +465,7 @@ class Uygulama:
             return
         ekran = webview.screens[0]
         self.kucuk = webview.create_window(
-            "PDFindir mini", str(KAYNAK / "arayuz" / "widget.html"), js_api=Api(self), width=340, height=212,
+            "Sahaf mini", str(KAYNAK / "arayuz" / "widget.html"), js_api=Api(self), width=340, height=212,
             x=ekran.x + ekran.width - 360, y=ekran.y + 60, frameless=True, easy_drag=False, on_top=True, resizable=False,
             background_color="#0A1530", min_size=(200, 100))
         self.kucuk.events.closed += lambda: setattr(self, "kucuk", None)
@@ -562,7 +557,7 @@ class Uygulama:
     def calistir(self, sunucu):
         import webview
         threading.Thread(target=self.dinle, args=(sunucu,), daemon=True).start()
-        self.pencere = webview.create_window("PDFindir", str(KAYNAK / "arayuz" / "index.html"), js_api=Api(self),
+        self.pencere = webview.create_window("Sahaf", str(KAYNAK / "arayuz" / "index.html"), js_api=Api(self),
                                              width=1180, height=780, min_size=(820, 560), background_color="#070F24", text_select=True)
         self.pencere.events.closing += self._kapaniyor
         try:
@@ -573,6 +568,33 @@ class Uygulama:
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
         webview.start(gui="edgechromium", icon=str(KAYNAK / "arayuz" / "simge.ico"), debug=bool(os.environ.get("PDFINDIR_DEBUG")))
         self.cik()
+
+
+def eski_adi_birak(link):
+    """PDFindir.exe adını Sahaf.exe yapar ve o adla yeniden açar. Paket exe'den okunduğu için ad değişince sürdürülemez."""
+    if not ortak.DONMUS or ortak.EXE.name.lower() != "pdfindir.exe":
+        return False
+    import subprocess
+    eski, yeni = ortak.EXE, ortak.EXE.with_name("Sahaf.exe")
+    if yeni.exists():
+        return False
+    ortam = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    try:
+        os.rename(eski, yeni)
+    except OSError:
+        return False
+    try:
+        subprocess.Popen([str(yeni), "--yenilendi"] + ([link] if link else []), env=ortam, cwd=str(yeni.parent),
+                         creationflags=subprocess.DETACHED_PROCESS)
+    except OSError:
+        os.rename(yeni, eski)
+        return False
+    try:  # tarayıcıya eski adla bağlanmışsa bağlantı yeni exe'yi açsın
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\pdfindir\shell\open\command", 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{yeni}" "%1"')
+    except OSError:
+        pass
+    return True
 
 
 def main():
@@ -593,16 +615,18 @@ def main():
                 return
             time.sleep(0.5)
     if sunucu is None:
-        ctypes.windll.user32.MessageBoxW(None, "PDFindir başlatılamadı: 48731 numaralı bağlantı noktasını başka bir program kullanıyor.",
-                                         "PDFindir", 0x10)
+        ctypes.windll.user32.MessageBoxW(None, "Sahaf başlatılamadı: 48731 numaralı bağlantı noktasını başka bir program kullanıyor.",
+                                         "Sahaf", 0x10)
         return
+    if eski_adi_birak(link):
+        os._exit(0)
     try:
         ortak.yerles()
         ortak.klasorleri_kur()
         Uygulama(link).calistir(sunucu)
     except Exception:
         istisna_yaz("ÇÖKME")
-        ctypes.windll.user32.MessageBoxW(None, "PDFindir beklenmedik biçimde kapandı.\nHata kaydı: " + str(ortak.HATA_KAYDI), "PDFindir", 0x10)
+        ctypes.windll.user32.MessageBoxW(None, "Sahaf beklenmedik biçimde kapandı.\nHata kaydı: " + str(ortak.HATA_KAYDI), "Sahaf", 0x10)
         os._exit(1)
 
 

@@ -12,7 +12,7 @@ import requests
 import ortak
 from ortak import Hata, istisna_yaz
 
-DOSYA = "PDFindir.exe"
+DOSYA = "Sahaf.exe"
 
 
 def surum_sayisi(s):
@@ -25,6 +25,7 @@ def eskiyi_sil():
         for _ in range(20):  # önceki sürüm kapanırken dosyasını kısa süre tutar
             try:
                 Path(str(ortak.EXE) + ".eski").unlink(missing_ok=True)
+                ortak.EXE.with_name("PDFindir.exe.eski").unlink(missing_ok=True)
                 return
             except OSError:
                 time.sleep(1)
@@ -60,7 +61,7 @@ class Guncelleyici:
             return self.durum
         try:
             r = requests.get(f"https://api.github.com/repos/{self.depo}/releases/latest", timeout=15,
-                             headers={"Accept": "application/vnd.github+json", "User-Agent": "PDFindir"})
+                             headers={"Accept": "application/vnd.github+json", "User-Agent": "Sahaf"})
         except requests.RequestException as e:
             raise Hata("Güncelleme sunucusuna ulaşılamadı.") from e
         if r.status_code == 404:
@@ -104,7 +105,7 @@ class Guncelleyici:
             raise Hata("Güncellemenin doğrulama özeti yok; güvenlik için yüklenmedi.")
         ozet, inen = hashlib.sha256(), 0
         with requests.get(varlik["browser_download_url"], stream=True, timeout=(15, 60),
-                          headers={"User-Agent": "PDFindir"}) as r:
+                          headers={"User-Agent": "Sahaf"}) as r:
             r.raise_for_status()
             with open(hedef, "wb") as f:
                 for b in r.iter_content(262144):

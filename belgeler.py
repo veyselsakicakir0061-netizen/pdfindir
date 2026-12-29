@@ -282,36 +282,6 @@ def sayfalarda_ara(metin, ad):
     return cikti
 
 
-def ara(kelime, adlar):
-    kelimeler = [k for _, k in kelimeleri_ayir(kelime)]
-    sonuc, atlanan = [], []
-    for ad in adlar:
-        try:
-            m = metinler(ad)
-        except Hata:
-            atlanan.append(ad)
-            continue
-        if not any(x.strip() for x in m):
-            atlanan.append(ad)
-            continue
-        for i, ham in enumerate(m):
-            t = " ".join(ham.split())
-            f = katla(t)
-            for k in kelimeler:
-                bas = 0
-                for _ in range(5):  # sayfa başına en çok 5 alıntı
-                    n = f.find(k, bas)
-                    if n < 0:
-                        break
-                    a, z = max(0, n - 70), min(len(t), n + len(k) + 90)
-                    sonuc.append({"ad": ad, "sayfa": i + 1, "on": ("…" if a else "") + t[a:n], "es": t[n:n + len(k)],
-                                  "son": t[n + len(k):z] + ("…" if z < len(t) else "")})
-                    bas = n + len(k)
-            if len(sonuc) >= 500:
-                return {"sonuc": sonuc, "atlanan": atlanan, "kesildi": True}
-    return {"sonuc": sonuc, "atlanan": atlanan, "kesildi": False}
-
-
 def bilgi(ad):
     p = yol(ad)
     s = p.stat()

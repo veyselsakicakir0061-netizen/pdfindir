@@ -37,12 +37,12 @@ const kopyala = async (m, h = '') => { await api('kopyala', m, h); tost(T('Kopya
 const mesgul = async (d, f) => { d.disabled = true; try { return await f(); } finally { d.disabled = false; } };
 
 /* ---------- iskelet ---------- */
-const EKRAN = { indir: ['İndir', 'indir'], dosyalar: ['Dosyalar', 'dosya'], ara: ['İçinde ara', 'ara'], arastir: ['Araştır', 'kitap'], ozellikler: ['Özellikler', 'liste'], ayarlar: ['Ayarlar', 'ayar'], gizli: ['Gizli', 'kalkan'] };
+const EKRAN = { indir: ['İndir', 'indir'], dosyalar: ['Dosyalar', 'dosya'], arastir: ['Araştır', 'kitap'], ozellikler: ['Özellikler', 'liste'], ayarlar: ['Ayarlar', 'ayar'], gizli: ['Gizli', 'kalkan'] };
 function menu() {
   $('#menu').innerHTML = Object.entries(EKRAN).filter(([k]) => k !== 'gizli' || gizli).map(([k, [ad, i]]) => `<button data-e="${k}" ${k === ekran ? 'aria-current="page"' : ''}>${ik(i)}<span>${T(ad)}</span>${k === 'indir' ? '<span class="say" hidden></span>' : ''}</button>`).join('');
   $$('#menu button').forEach(b => b.onclick = () => git(b.dataset.e));
 }
-function git(e) { ekran = e; menu(); $('#ana').scrollTop = 0; ({ indir: ekIndir, dosyalar: ekDosyalar, ara: ekAra, arastir: ekArastir, ozellikler: ekOzellik, ayarlar: ekAyar, gizli: ekGizli })[e](); durumCiz(true); }
+function git(e) { ekran = e; gizli = e === 'gizli'; menu(); $('#ana').scrollTop = 0; ({ indir: ekIndir, dosyalar: ekDosyalar, arastir: ekArastir, ozellikler: ekOzellik, ayarlar: ekAyar, gizli: ekGizli })[e](); durumCiz(true); }
 const ana = h => $('#ana').innerHTML = h;
 const bas = (b, alt, sag = '') => `<div class="bas"><div><h1>${T(b)}</h1><div class="soluk">${alt}</div></div><div class="sira">${sag}</div></div>`;
 const ZEMIN = `<svg viewBox="0 0 48 48"><rect x="10" y="10" width="28" height="28"/><rect x="10" y="10" width="28" height="28" transform="rotate(45 24 24)"/><circle cx="24" cy="24" r="8"/></svg>`;
@@ -144,7 +144,7 @@ function durumCiz(zorla) {
     $('#kadran span').textContent = c.length ? boyut(h) + '/' + T('sn') : T('indirildi');
   }
   const g = D.gun, dns = A.saglayici?.[D.dns]?.ad;
-  $('#yanalt').innerHTML = (D.dns_acik ? `<span>${T('DNS açık')}: ${dns}</span>` : '') + `<span>PDFindir ${B.surum}</span>`;
+  $('#yanalt').innerHTML = (D.dns_acik ? `<span>${T('DNS açık')}: ${dns}</span>` : '') + `<span>Sahaf ${B.surum}</span>`;
   const m = g.asama === 'var' ? [T('Yeni sürüm hazır: %', g.surum), T('Güncelle'), guncelle] : g.asama === 'indiriliyor' ? [T('Güncelleme indiriliyor: %', '%' + g.yuzde)] : g.asama === 'hazir' ? [T('Güncelleme yüklendi.'), T('Yeniden başlat'), () => api('yeniden_baslat')] : null;
   const k = JSON.stringify(m) + g.hata + A.dil;
   if ($('#serit').dataset.k !== k) { $('#serit').dataset.k = k; $('#serit').innerHTML = m ? `<div>${kac(m[0])}${g.hata ? ' ' + kac(T(g.hata)) : ''}${m[1] ? `<button>${m[1]}</button>` : ''}</div>` : ''; if (m?.[1]) $('#serit button').onclick = m[2]; }
@@ -196,7 +196,7 @@ function modGiris() {
 }
 function bosCiz(l) {
   const olmadi = D.ocr?.olmadi || [], yap = l.filter(x => !olmadi.includes(x)), olmaz = l.filter(x => olmadi.includes(x)), ad = x => `<p class="kucuk" style="overflow-wrap:anywhere">${x.map(y => kac(adi(y))).join('<br>')}</p>`;
-  return `<section class="kart"><h2>${T('Aranamayan PDF\'ler')}</h2>${yap.length ? `<p class="soluk kucuk">${T('Bunlarda aranabilir metin yok. OCR yaparsanız listede yerlerine aranabilir olanları geçer. Yeni dosyalar Belgeler › PDF Uygulaması › OCR PDF\'ler klasörüne konur, asıl dosyalar yerinde kalır.')}</p>${ad(yap)}<button class="d ana mini" data-ocr="${kac(JSON.stringify(yap))}">${T('Hepsine OCR uygula')}</button>` : ''}${olmaz.length ? `<p class="soluk kucuk">${T('OCR denendi, okunabilir yazı bulunamadı:')}</p>${ad(olmaz)}` : ''}</section>`;
+  return `<section class="kart"><h2>${T('Aranamayan PDF\'ler')}</h2>${yap.length ? `<p class="soluk kucuk">${T('Bunlarda aranabilir metin yok. OCR yaparsanız listede yerlerine aranabilir olanları geçer. Yeni dosyalar Belgeler › Sahaf Uygulaması › OCR PDF\'ler klasörüne konur, asıl dosyalar yerinde kalır.')}</p>${ad(yap)}<button class="d ana mini" data-ocr="${kac(JSON.stringify(yap))}">${T('Hepsine OCR uygula')}</button>` : ''}${olmaz.length ? `<p class="soluk kucuk">${T('OCR denendi, okunabilir yazı bulunamadı:')}</p>${ad(olmaz)}` : ''}</section>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-ocr]'); if (b) mesgul(b, () => ocr(JSON.parse(b.dataset.ocr))); });
 async function ocr(l) { await api('ocr_baslat', l); await yenile(); }
@@ -332,25 +332,8 @@ function sustur() { O.tur++; O.okuyor = false; O.kes?.(); S.pause(); S.removeAtt
 function oynatDegis() { if (!O.okuyor) return seslendir(O.no, 0); if (!S.src) return; S.paused ? S.play() : S.pause(); }
 S.onpause = S.onplay = dugmeCiz;
 function medya() { // kulaklık ve klavye medya düğmeleri
-  const m = navigator.mediaSession; if (!m) return; m.metadata = new MediaMetadata({ title: adi(O.ad).replace(/\.pdf$/i, ''), artist: `PDFindir · ${T('Sayfa')} ${O.no + 1}` }); m.playbackState = 'playing';
+  const m = navigator.mediaSession; if (!m) return; m.metadata = new MediaMetadata({ title: adi(O.ad).replace(/\.pdf$/i, ''), artist: `Sahaf · ${T('Sayfa')} ${O.no + 1}` }); m.playbackState = 'playing';
   m.setActionHandler('play', () => S.play()); m.setActionHandler('pause', () => S.pause()); m.setActionHandler('nexttrack', () => atla(O.no + 1)); m.setActionHandler('previoustrack', () => atla(O.no - 1));
-}
-
-/* ---------- içinde ara ---------- */
-let arananlar = null, sonKelime = '';
-function ekAra() {
-  ana(bas('İçinde ara', T('İndirilen PDF\'lerin metninde arar.')) + `<form class="sira" id="af" style="margin-bottom:18px"><input type="search" class="esnek" id="ak" value="${kac(sonKelime)}" placeholder="${T('Aranacak kelime ya da söz')}"><button class="d ana">${T('Ara')}</button></form><section id="as"></section>`);
-  $('#ak').focus(); $('#af').onsubmit = async e => {
-    e.preventDefault(); const k = sonKelime = $('#ak').value.trim(); if (!k) return; const b = $('#af button'); b.disabled = true;
-    const l = (await api('dosyalar')).filter(d => d.uzanti === 'pdf'); arananlar = { s: [], bos: [], n: l.length };
-    try { for (let i = 0; i < l.length; i++) { if (k !== sonKelime) return; const r = await api('icinde_ara', k, [l[i].ad]); arananlar.s.push(...r.sonuc); arananlar.bos.push(...r.atlanan); arananlar.i = i + 1; araCiz(); if (arananlar.s.length >= 500) { arananlar.kes = true; break; } } arananlar.bitti = true; araCiz(); } finally { b.disabled = false; }
-  }; araCiz();
-}
-function araCiz() {
-  const y = $('#as'), a = arananlar; if (!y || !a) return; const g = Map.groupBy(a.s, x => x.ad);
-  y.innerHTML = `<p class="soluk">${a.bitti ? T('% sonuç', a.s.length + (a.kes ? '+' : '')) : T('% dosyaya bakıldı', `${a.i || 0} / ${a.n}`)}</p>` + [...g].map(([ad, l]) => `<div class="kart"><h2>${kac(adi(ad))}</h2>${l.map(x => `<button class="sonuc" data-ad="${kac(ad)}" data-n="${x.sayfa - 1}"><span class="soluk kucuk">${T('Sayfa')} ${x.sayfa}</span><br>${kac(x.on)}<mark>${kac(x.es)}</mark>${kac(x.son)}</button>`).join('')}</div>`).join('')
-    + (a.bitti && a.bos.length ? bosCiz(a.bos) : '');
-  $$('.sonuc', y).forEach(b => b.onclick = () => oku(b.dataset.ad, +b.dataset.n));
 }
 
 /* ---------- araştır ---------- */
@@ -435,7 +418,7 @@ function ekAyar() {
 /* ---------- gizli ---------- */
 function gizliDegis() { gizli = !gizli; gizli ? git('gizli') : git(ekran === 'gizli' ? 'indir' : ekran); }
 function ekGizli() {
-  ana(bas('Gizli', T('Bu sekme, başlığa yeniden basılı tutunca kapanır.')) + `<section class="kart"><label class="satir"><span><b>DNS</b><br><span class="soluk kucuk">${T('PDFindir\'in bağlantıları seçilen DNS üzerinden şifreli çözülür.')}</span></span><input type="checkbox" class="anahtar" role="switch" id="da" ${D.dns_acik ? 'checked' : ''}></label>
+  ana(bas('Gizli', T('Başka bir sayfaya geçince bu sekme menüden kalkar. Yeniden açmak için Sahaf yazısına basılı tutun.')) + `<section class="kart"><label class="satir"><span><b>DNS</b><br><span class="soluk kucuk">${T('Sahaf\'ın bağlantıları seçilen DNS üzerinden şifreli çözülür.')}</span></span><input type="checkbox" class="anahtar" role="switch" id="da" ${D.dns_acik ? 'checked' : ''}></label>
   <div class="uclu" style="margin:8px 0 14px">${Object.entries(A.saglayici).map(([k, s]) => `<button class="dnsk" data-d="${k}" aria-pressed="${k === D.dns}"><b>${s.ad}</b><span class="soluk kucuk">${s.ip}</span><br><span class="kucuk" data-h="${k}">&nbsp;</span></button>`).join('')}</div>
   <div class="sira"><button class="d" id="dt">${T('Hız testi')}</button><span class="soluk">${T('Engellenen istek')}: <b id="de">${D.engellenen}</b></span></div>
   <div class="satir" style="margin-top:12px"><span>${T('Bütün bilgisayar için kullan')}<br><span class="soluk kucuk">${T('Windows\'un DNS ayarını değiştirir, yönetici onayı ister. Kapatınca eski ayar geri gelir.')}</span></span><button class="d" id="ds">${T(D.sistem_dns ? 'Eski ayara dön' : 'Uygula')}</button></div></section>

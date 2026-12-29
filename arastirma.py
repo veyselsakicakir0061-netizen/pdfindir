@@ -85,7 +85,7 @@ def makale_ara(konu):
     if not konu.strip():
         raise Hata("Bir konu yazın.")
     try:
-        r = requests.get("https://api.crossref.org/works", timeout=25, headers={"User-Agent": "PDFindir"},
+        r = requests.get("https://api.crossref.org/works", timeout=25, headers={"User-Agent": "Sahaf"},
                          params={"query.bibliographic": konu, "rows": 15, "filter": "type:journal-article",
                                  "select": "title,author,container-title,volume,issue,page,issued,DOI,abstract"})
         r.raise_for_status()
