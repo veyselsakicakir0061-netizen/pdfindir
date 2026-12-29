@@ -19,12 +19,13 @@ EXE = Path(sys.executable) if DONMUS else None
 KOK = Path(os.environ["PDFINDIR_KOK"]) if (not DONMUS and os.environ.get("PDFINDIR_KOK")) else (
     EXE.parent if DONMUS else Path(__file__).resolve().parent.parent)
 KAYNAK = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-UYGULAMA_KLASORU = "PDF Uygulaması"
+UYGULAMA_KLASORU = "Sahaf Uygulaması"
+ESKI_KLASOR = "PDF Uygulaması"  # uygulamanın adı PDFindir iken
 INDIRILENLER = KOK / "indirilenler"  # exe'de yerles() bunları Belgeler'e çevirir
 VERI = KOK / "veri"
 HATA_KAYDI = VERI / "hata.log"
 
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PDFindir/" + SURUM
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Sahaf/" + SURUM
 
 
 class Hata(Exception):
@@ -43,7 +44,7 @@ def _kok_sec(kok):
 
 
 def yerles():
-    """Klasörleri Belgeler\\PDF Uygulaması altına alır; exe olduğu yerde kalır.
+    """Klasörleri Belgeler\\Sahaf Uygulaması altına alır; exe olduğu yerde kalır.
 
     Öteki modüller yüklenmeden ve tek kopya olduğu kesinleştikten sonra çağrılır. Belgeler'e
     yazılamıyorsa ya da taşıma başarısızsa eski düzen (exe'nin yanı) sürer, sonraki açılışta yeniden denenir.
@@ -56,9 +57,11 @@ def yerles():
             raise OSError("Belgeler klasörü bulunamadı")
         yeni = Path(t.value) / UYGULAMA_KLASORU
         yeni.mkdir(parents=True, exist_ok=True)
-        deneme = yeni / "~pdfindir.tmp"
+        deneme = yeni / "~sahaf.tmp"
         deneme.write_bytes(b"x")
         deneme.unlink()
+        eski = Path(t.value) / ESKI_KLASOR
+        eskiden_tasi(eski, eski / "OCR PDF'ler", yeni)
         eskiden_tasi(EXE.parent, Path(t.value) / "OCR PDF'ler", yeni)
         _kok_sec(yeni)
     except Exception:
@@ -75,7 +78,7 @@ def _kurulu(veri):
 
 
 def eskiden_tasi(eski, eski_ocr, yeni):
-    """Exe'nin yanındaki eski düzenin kayıtlarını kopyalar; dosyaların taşınmasını tasima.json'a yazar."""
+    """Eski klasördeki (PDF Uygulaması ya da exe'nin yanı) kayıtları kopyalar; dosyaların taşınmasını tasima.json'a yazar."""
     veri = yeni / "veri"
     if _kurulu(veri) or not _kurulu(eski / "veri") or os.path.normcase(eski) == os.path.normcase(yeni):
         return
@@ -84,6 +87,10 @@ def eskiden_tasi(eski, eski_ocr, yeni):
         shutil.rmtree(gecici)
     shutil.copytree(eski / "veri", gecici)
     is_ = {"tasi": [[str(eski / "indirilenler"), "indirilenler"], [str(eski_ocr), "OCR PDF'ler"]], "sil": str(eski / "veri")}
+    try:  # önceki taşımadan kalan iş varsa sürdürülür
+        is_["tasi"] += json.loads((gecici / "tasima.json").read_text(encoding="utf-8"))["tasi"]
+    except (OSError, ValueError, KeyError):
+        pass
     (gecici / "tasima.json").write_text(json.dumps(is_, ensure_ascii=False), encoding="utf-8")
     if veri.exists():
         shutil.rmtree(veri)  # kurulu değil: içinde yalnızca önbellek ya da hata kaydı olabilir
@@ -105,6 +112,11 @@ def bekleyeni_tasi(yeni):
     sil = is_["sil"]
     if sil:
         shutil.rmtree(sil, ignore_errors=True)
+        try:
+            if Path(sil).parent.name == ESKI_KLASOR:
+                Path(sil).parent.rmdir()  # yalnızca boşsa silinir
+        except OSError:
+            pass
         sil = sil if os.path.exists(sil) else ""
     if kalan or sil:
         not_.write_text(json.dumps({"tasi": kalan, "sil": sil}, ensure_ascii=False), encoding="utf-8")

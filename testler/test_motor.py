@@ -217,11 +217,15 @@ def test_belgeler():
     a = ortak.Ayarlar()
     (ortak.INDIRILENLER / "tek.pdf").write_bytes(KUCUK)
     (ortak.INDIRILENLER / "bozuk.pdf").write_bytes(b"%PDF-1.4 bozuk")
-    r = belgeler.ara("TASAVVUF  hakkında", ["tek.pdf", "bozuk.pdf"])
-    assert r["sonuc"][0]["sayfa"] == 1 and r["sonuc"][0]["es"] == "Tasavvuf hakkinda" and r["atlanan"] == ["bozuk.pdf"], r
+    r = belgeler.sayfalarda_ara("TASAVVUF  hakkında", "tek.pdf")
+    assert r[0]["sayfalar"] == [[1, 1]] and r[0]["alinti"][1] == "Tasavvuf hakkinda", r
+    try:
+        belgeler.sayfalarda_ara("tasavvuf", "bozuk.pdf")
+        raise AssertionError("bozuk PDF açıldı")
+    except ortak.Hata:
+        pass
     s = belgeler.sayfalarda_ara("tasavvuf, METİN,Trabzon,, tasavvuf", "tek.pdf")
     assert [(x["kelime"], x["sayfalar"]) for x in s] == [("tasavvuf", [[1, 1]]), ("METİN", [[1, 1]]), ("Trabzon", [])], s
-    assert len(belgeler.ara("tasavvuf, metin", ["tek.pdf"])["sonuc"]) == 2
     assert belgeler.kapak("tek.pdf").startswith("data:image/jpeg")
     assert belgeler.sayfa("tek.pdf", 0)["toplam"] == 1
     a["favoriler"] = ["tek.pdf"]
@@ -416,6 +420,29 @@ def test_tasima():
     oku = lambda a: json.loads((yeni / "veri" / a).read_text(encoding="utf-8"))
     assert oku("ekli.json") == {dis: 1, n: 2} and oku("ocr.json")["yerine"][dis]["kopya"] == n and oku("ayarlar.json")["favoriler"] == [n]
     assert not (yeni / "veri" / "tasima.json").exists() and os.path.exists(n)
+
+
+def test_ad_degisimi():
+    """1.6.0'ın PDF Uygulaması klasörü Sahaf Uygulaması olur."""
+    import json
+    b = Path(tempfile.mkdtemp(prefix="pdfindir-ad-"))
+    eski, yeni = b / ortak.ESKI_KLASOR, b / ortak.UYGULAMA_KLASORU
+    for a in ("indirilenler", "veri", "OCR PDF'ler"):
+        (eski / a).mkdir(parents=True)
+    yeni.mkdir()
+    (eski / "indirilenler" / "a.pdf").write_bytes(b"a")
+    o = eski / "OCR PDF'ler" / "k.pdf"
+    o.write_bytes(b"k")
+    (eski / "veri" / "ekli.json").write_text(json.dumps({str(o): 1}), encoding="utf-8")
+    kalan = b / "kalan"
+    kalan.mkdir()
+    (kalan / "z.pdf").write_bytes(b"z")  # önceki taşımadan kalmış dosya
+    (eski / "veri" / "tasima.json").write_text(json.dumps({"tasi": [[str(kalan), "indirilenler"]], "sil": ""}), encoding="utf-8")
+    ortak.eskiden_tasi(eski, eski / "OCR PDF'ler", yeni)
+    ortak.bekleyeni_tasi(yeni)
+    assert not eski.exists() and sorted(p.name for p in yeni.iterdir()) == ["OCR PDF'ler", "indirilenler", "veri"]
+    assert (yeni / "indirilenler" / "a.pdf").exists() and (yeni / "indirilenler" / "z.pdf").exists()
+    assert json.loads((yeni / "veri" / "ekli.json").read_text(encoding="utf-8")) == {str(yeni / "OCR PDF'ler" / "k.pdf"): 1}
 
 
 def test_guncelleme():

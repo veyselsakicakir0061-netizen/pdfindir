@@ -252,7 +252,7 @@ def klasor():
     k = KOK / "OCR PDF'ler"
     try:
         k.mkdir(parents=True, exist_ok=True)
-        deneme = k / "~pdfindir.tmp"
+        deneme = k / "~sahaf.tmp"
         deneme.write_bytes(b"x")
         deneme.unlink()
     except OSError as e:

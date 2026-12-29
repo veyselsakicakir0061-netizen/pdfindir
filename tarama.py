@@ -112,7 +112,7 @@ class SiteArama:
                 robot.parse(r.text.splitlines() if r.status_code == 200 else [])
             except requests.RequestException:
                 robot.parse([])
-            ara = min(max(float(robot.crawl_delay("PDFindir") or 0), ARA), 10)
+            ara = min(max(float(robot.crawl_delay("Sahaf") or 0), ARA), 10)
             kelimeler = katla(kelime or "").split()
             kuyruk, gorulen, pdfler = deque([url]), {url}, set()
             for harita in (robot.site_maps() or [kok + "/sitemap.xml"])[:3]:
@@ -120,7 +120,7 @@ class SiteArama:
             while kuyruk and d["sayfa"] < EN_COK and no == self._no:
                 u = kuyruk.popleft()
                 d["kuyruk"] = len(kuyruk)
-                if not robot.can_fetch("PDFindir", u):
+                if not robot.can_fetch("Sahaf", u):
                     continue
                 d["sayfa"] += 1
                 try:
