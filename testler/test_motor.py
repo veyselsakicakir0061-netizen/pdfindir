@@ -219,6 +219,9 @@ def test_belgeler():
     (ortak.INDIRILENLER / "bozuk.pdf").write_bytes(b"%PDF-1.4 bozuk")
     r = belgeler.ara("TASAVVUF  hakkında", ["tek.pdf", "bozuk.pdf"])
     assert r["sonuc"][0]["sayfa"] == 1 and r["sonuc"][0]["es"] == "Tasavvuf hakkinda" and r["atlanan"] == ["bozuk.pdf"], r
+    s = belgeler.sayfalarda_ara("tasavvuf, METİN,Trabzon,, tasavvuf", "tek.pdf")
+    assert [(x["kelime"], x["sayfalar"]) for x in s] == [("tasavvuf", [[1, 1]]), ("METİN", [[1, 1]]), ("Trabzon", [])], s
+    assert len(belgeler.ara("tasavvuf, metin", ["tek.pdf"])["sonuc"]) == 2
     assert belgeler.kapak("tek.pdf").startswith("data:image/jpeg")
     assert belgeler.sayfa("tek.pdf", 0)["toplam"] == 1
     a["favoriler"] = ["tek.pdf"]

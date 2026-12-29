@@ -94,7 +94,7 @@ select option{background:var(--zemin2);color:var(--yazi)}
 .bos svg{width:74px;height:74px;color:var(--vurgu2);opacity:.6;stroke-width:1}
 
 /* dosyalar */
-#izgara{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:20px 16px}
+#izgara:not(.icsonuc){display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:20px 16px}
 .kitap{position:relative;min-width:0}
 .kapak{display:block;width:100%;aspect-ratio:1/1.360;border-radius:5px 9px 9px 5px;background:linear-gradient(145deg,#1D3572,#101F49);overflow:hidden;position:relative;box-shadow:var(--golge);transition:transform .2s;padding:0;color:#DCE6FF}
 .kapak:hover{transform:translateY(-4px)}
@@ -109,6 +109,13 @@ select option{background:var(--zemin2);color:var(--yazi)}
 .kitap .fav.var svg{fill:#F0BE62;stroke:#F0BE62}
 .kitap .isaret{position:absolute;left:14px;top:12px;width:20px;height:20px;accent-color:#F0BE62}
 .kitap.secili .kapak{outline:3px solid var(--vurgu);outline-offset:3px}
+.icpdf{display:grid;grid-template-columns:92px 1fr;gap:18px;align-items:start}
+.icpdf h2{overflow-wrap:anywhere;margin-bottom:6px}
+.ickelime{border-top:1px solid var(--cizgi);padding:9px 0}
+.ickelime p{margin:4px 0 7px}
+.sayfalar{display:flex;flex-wrap:wrap;gap:6px}
+.sayfalar button{min-width:36px;padding:3px 9px;border-radius:7px;background:var(--kat2);border:1px solid var(--cizgi);font-variant-numeric:tabular-nums}
+.sayfalar button:hover{background:var(--vurgu);color:var(--vurguyazi)}
 #toplu{position:sticky;bottom:-40px;margin-top:20px;display:flex;gap:9px;align-items:center;background:var(--zemin2);border:1px solid var(--vurgu);border-radius:12px;padding:10px 14px;box-shadow:var(--golge);z-index:3}
 .acilir{position:fixed;z-index:30;background:var(--zemin2);border:1px solid var(--cizgi);border-radius:11px;box-shadow:var(--golge);padding:5px;min-width:180px;display:grid}
 .acilir button{padding:8px 12px;text-align:left;border-radius:7px}

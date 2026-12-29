@@ -145,10 +145,42 @@ def metinler(ad):
     return cikti
 
 
-def ara(kelime, adlar):
-    k = " ".join(katla(kelime).split())
-    if len(k) < 2:
+def kelimeleri_ayir(metin):
+    """Virgülle ayrılan kelimeler: [(yazıldığı gibi, aranacak biçim)]"""
+    cikti = {}
+    for p in metin.split(","):
+        p = " ".join(p.split())
+        if len(p) > 1:
+            cikti.setdefault(katla(p), p)
+    if not cikti:
         raise Hata("En az iki harf yazın.")
+    return [(p, k) for k, p in cikti.items()]
+
+
+def sayfalarda_ara(metin, ad):
+    """Her kelimenin geçtiği bütün sayfalar; PDF'de okunabilir metin yoksa None."""
+    m = metinler(ad)
+    if not any(x.strip() for x in m):
+        return None
+    sayfalar = [" ".join(x.split()) for x in m]
+    katli = [katla(x) for x in sayfalar]
+    cikti = []
+    for yazi, k in kelimeleri_ayir(metin):
+        bulunan, alinti = [], None
+        for i, f in enumerate(katli):
+            n = f.count(k)
+            if n:
+                bulunan.append([i + 1, n])
+                if alinti is None:
+                    b, t = f.find(k), sayfalar[i]
+                    a, z = max(0, b - 60), min(len(t), b + len(k) + 80)
+                    alinti = [("…" if a else "") + t[a:b], t[b:b + len(k)], t[b + len(k):z] + ("…" if z < len(t) else "")]
+        cikti.append({"kelime": yazi, "sayfalar": bulunan, "alinti": alinti})
+    return cikti
+
+
+def ara(kelime, adlar):
+    kelimeler = [k for _, k in kelimeleri_ayir(kelime)]
     sonuc, atlanan = [], []
     for ad in adlar:
         try:
@@ -161,15 +193,17 @@ def ara(kelime, adlar):
             continue
         for i, ham in enumerate(m):
             t = " ".join(ham.split())
-            f, bas = katla(t), 0
-            for _ in range(5):  # sayfa başına en çok 5 alıntı
-                n = f.find(k, bas)
-                if n < 0:
-                    break
-                a, z = max(0, n - 70), min(len(t), n + len(k) + 90)
-                sonuc.append({"ad": ad, "sayfa": i + 1, "on": ("…" if a else "") + t[a:n], "es": t[n:n + len(k)],
-                              "son": t[n + len(k):z] + ("…" if z < len(t) else "")})
-                bas = n + len(k)
+            f = katla(t)
+            for k in kelimeler:
+                bas = 0
+                for _ in range(5):  # sayfa başına en çok 5 alıntı
+                    n = f.find(k, bas)
+                    if n < 0:
+                        break
+                    a, z = max(0, n - 70), min(len(t), n + len(k) + 90)
+                    sonuc.append({"ad": ad, "sayfa": i + 1, "on": ("…" if a else "") + t[a:n], "es": t[n:n + len(k)],
+                                  "son": t[n + len(k):z] + ("…" if z < len(t) else "")})
+                    bas = n + len(k)
             if len(sonuc) >= 500:
                 return {"sonuc": sonuc, "atlanan": atlanan, "kesildi": True}
     return {"sonuc": sonuc, "atlanan": atlanan, "kesildi": False}
