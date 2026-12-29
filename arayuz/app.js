@@ -30,6 +30,7 @@ function kutu(govde, tamam, { kotu } = {}) {
   });
 }
 const boyut = b => { if (!b) return '0 KB'; const i = b < 1048576 ? 0 : b < 1073741824 ? 1 : 2; return (b / 1024 ** (i + 1)).toLocaleString(A.dil, { maximumFractionDigits: i ? 1 : 0 }) + ' ' + ['KB', 'MB', 'GB'][i]; };
+const adi = ad => ad.split('\\').pop(); // bilgisayardan eklenenlerde ad, tam yoldur
 const tarih = s => new Date(s * 1000).toLocaleDateString(A.dil === 'en' ? 'en-GB' : 'tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
 const katla = s => s.replace(/[İIı]/g, 'i').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const kopyala = async m => { await api('kopyala', m); tost(T('Kopyalandı')); };
@@ -183,7 +184,7 @@ function ekDosyalar() {
   modGiris();
   $('#dfav').onclick = () => { dFav = !dFav; dosyaCiz(); };
   $('#sec').onclick = () => { secim = secim ? null : new Set(); dosyaCiz(); };
-  $('#dekle').onclick = async () => { const n = await api('dosya_ekle'); if (n) { tost(T('% dosya eklendi', n)); dosyaYukle(); } };
+  $('#dekle').onclick = async () => { const s = await api('dosya_ekle'); if (s.yeni) { tost(T('% dosya eklendi. Dosyalar yerinde kaldı, kopyalanmadı.', s.yeni)); dosyaYukle(); } else if (s.secilen) tost(T('Bu dosyalar zaten listede.')); };
   dosyaYukle();
 }
 async function dosyaYukle() { Dosyalar = await api('dosyalar'); if (ekran === 'dosyalar') dosyaCiz(); }
@@ -207,13 +208,13 @@ function icCiz() {
   const y = $('#izgara'), a = ic; y.className = 'icsonuc'; $('#toplu').hidden = true;
   if (!a) return y.innerHTML = `<div class="bos">${ZEMIN}<p>${T('Yazdığınız kelimenin hangi PDF\'lerde ve kaçıncı sayfalarda geçtiğini bulur.')}</p></div>`;
   a.sonuc.sort((p, q) => q.tam - p.tam || q.adet - p.adet);
-  const kart = s => `<section class="kart icpdf"><button class="kapak" data-ad="${kac(s.ad)}" data-n="${s.kelimeler.find(k => k.sayfalar.length).sayfalar[0][0]}" aria-label="${kac(s.ad)}"><span class="yer">PDF</span></button><div style="min-width:0"><h2>${kac(s.ad)}</h2>${s.kelimeler.map((k, i) => {
+  const kart = s => `<section class="kart icpdf"><button class="kapak" data-ad="${kac(s.ad)}" data-n="${s.kelimeler.find(k => k.sayfalar.length).sayfalar[0][0]}" aria-label="${kac(adi(s.ad))}"><span class="yer">PDF</span></button><div style="min-width:0"><h2 title="${kac(s.ad)}">${kac(adi(s.ad))}</h2>${s.kelimeler.map((k, i) => {
     const anahtar = s.ad + '|' + i, hepsi = a.acik.has(anahtar), l = hepsi ? k.sayfalar : k.sayfalar.slice(0, 30);
     return `<div class="ickelime"><b>${kac(k.kelime)}</b> <span class="soluk kucuk">${k.sayfalar.length ? T('% sayfada geçiyor', k.sayfalar.length) : T('geçmiyor')}</span>${k.alinti ? `<p class="soluk kucuk">${kac(k.alinti[0])}<mark>${kac(k.alinti[1])}</mark>${kac(k.alinti[2])}</p>` : ''}<div class="sayfalar">${l.map(([n, c]) => `<button data-ad="${kac(s.ad)}" data-n="${n}" title="${T('% kez', c)}">${n}</button>`).join('')}${k.sayfalar.length > l.length ? `<button data-ac="${kac(anahtar)}">${T('% sayfa daha', k.sayfalar.length - l.length)}</button>` : ''}</div></div>`; }).join('')}</div></section>`;
   const cok = a.sonuc[0]?.kelimeler.length > 1, tam = a.sonuc.filter(s => s.tam === s.kelimeler.length), kalan = a.sonuc.filter(s => s.tam < s.kelimeler.length);
   y.innerHTML = `<p class="soluk">${a.bitti ? T('% PDF bulundu', a.sonuc.length) : T('% dosyaya bakıldı', `${a.bakilan} / ${a.toplam ?? '…'}`)}</p>`
     + (cok && tam.length ? `<h2>${T('Kelimelerin hepsi geçiyor')}</h2>` : '') + tam.map(kart).join('') + (cok && kalan.length ? `<h2>${T('Bir kısmı geçiyor')}</h2>` : '') + kalan.map(kart).join('')
-    + (a.bitti && a.bos.length ? `<p class="soluk kucuk">${T('Metni olmadığı için aranamayanlar (taranmış, bozuk ya da parolalı):')} ${a.bos.map(kac).join(', ')}</p>` : '');
+    + (a.bitti && a.bos.length ? `<p class="soluk kucuk">${T('Metni olmadığı için aranamayanlar (taranmış, bozuk ya da parolalı):')} ${a.bos.map(x => kac(adi(x))).join(', ')}</p>` : '');
   $$('.kapak', y).forEach(e => gozcu.observe(e));
   $$('[data-n]', y).forEach(b => b.onclick = () => oku(b.dataset.ad, +b.dataset.n - 1));
   $$('[data-ac]', y).forEach(b => b.onclick = () => { a.acik.add(b.dataset.ac); icCiz(); });
@@ -222,11 +223,11 @@ function dosyaCiz() {
   $$('[data-s]').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === dSekme));
   $('#dfav').setAttribute('aria-pressed', dFav); $('#dfav').classList.toggle('ana', dFav); $('#sec').textContent = T(secim ? 'Seçimi bitir' : 'Seç');
   const tur = Dosyalar.filter(d => (d.uzanti === 'pdf') === (dSekme === 'pdf')), k = katla(dAra).split(/\s+/);
-  const l = tur.filter(d => (!dFav || d.favori) && k.every(x => katla(d.ad).includes(x)));
+  const l = tur.filter(d => (!dFav || d.favori) && k.every(x => katla(adi(d.ad)).includes(x)));
   $('#dsay').textContent = `${T('% dosya', tur.length)} · ${boyut(tur.reduce((a, d) => a + d.boyut, 0))}`;
   if (dMod === 'ic') return icCiz();
   $('#izgara').className = '';
-  $('#izgara').innerHTML = l.map(d => `<div class="kitap ${secim?.has(d.ad) ? 'secili' : ''}" data-ad="${kac(d.ad)}"><button class="kapak" data-is="ac" data-ad="${kac(d.ad)}" aria-label="${kac(d.ad)}"><span class="yer">${kac(d.uzanti.toUpperCase())}</span></button>${secim ? `<input type="checkbox" class="isaret" tabindex="-1" ${secim.has(d.ad) ? 'checked' : ''}>` : `<button class="sim cok" data-is="menu" aria-label="${T('Seçenekler')}">${ik('nokta')}</button><button class="sim fav ${d.favori ? 'var' : ''}" data-is="fav" aria-label="${T('Favori')}" aria-pressed="${d.favori}">${ik('yildiz')}</button>`}<div class="ad" title="${kac(d.ad)}">${kac(d.ad.replace(/\.\w+$/, ''))}</div><div class="soluk kucuk">${boyut(d.boyut)} · ${tarih(d.tarih)}</div></div>`).join('')
+  $('#izgara').innerHTML = l.map(d => `<div class="kitap ${secim?.has(d.ad) ? 'secili' : ''}" data-ad="${kac(d.ad)}"><button class="kapak" data-is="ac" data-ad="${kac(d.ad)}" aria-label="${kac(adi(d.ad))}"><span class="yer">${kac(d.uzanti.toUpperCase())}</span></button>${secim ? `<input type="checkbox" class="isaret" tabindex="-1" ${secim.has(d.ad) ? 'checked' : ''}>` : `<button class="sim cok" data-is="menu" aria-label="${T('Seçenekler')}">${ik('nokta')}</button><button class="sim fav ${d.favori ? 'var' : ''}" data-is="fav" aria-label="${T('Favori')}" aria-pressed="${d.favori}">${ik('yildiz')}</button>`}<div class="ad" title="${kac(d.ad)}">${kac(adi(d.ad).replace(/\.\w+$/, ''))}</div><div class="soluk kucuk">${d.eksik ? `<span class="hata">${T('Yerinde bulunamadı')}</span>` : `${boyut(d.boyut)} · ${d.ekli ? T('Bilgisayardan') : tarih(d.tarih)}`}</div></div>`).join('')
     || `<div class="bos" style="grid-column:1/-1">${ZEMIN}<p>${T(tur.length ? 'Aramaya uyan dosya yok.' : 'Bu listede henüz dosya yok.')}</p></div>`;
   $$('.kapak', $('#izgara')).forEach(e => e.dataset.ad.toLowerCase().endsWith('.pdf') && gozcu.observe(e));
   const t = $('#toplu'); t.hidden = !secim?.size;
@@ -240,8 +241,8 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('contextmenu', e => { const k = e.target.closest('.kitap'); if (k && !secim) { e.preventDefault(); dosyaMenu(k.dataset.ad, { left: e.clientX, bottom: e.clientY }); } });
 function dosyaMenu(ad, r) {
-  $('.acilir')?.remove(); const pdf = /\.pdf$/i.test(ad), m = document.createElement('div'); m.className = 'acilir';
-  const l = [['Aç', () => dosyaAc(ad)], pdf && ['Varsayılan programda aç', () => api('dosya_ac', ad)], ['Paylaş', () => paylas([ad])], ['Yazdır', () => yazdir(ad)], ['Adını değiştir', () => adlandir(ad)], ['Dosya bilgisi', () => bilgi(ad)], ['Sil', () => sil([ad])]].filter(Boolean);
+  const e = Dosyalar.find(x => x.ad === ad) || {}; $('.acilir')?.remove(); const pdf = /\.pdf$/i.test(ad), m = document.createElement('div'); m.className = 'acilir';
+  const l = e.eksik ? [['Listeden kaldır', () => sil([ad])]] : [['Aç', () => dosyaAc(ad)], pdf && ['Varsayılan programda aç', () => api('dosya_ac', ad)], ['Paylaş', () => paylas([ad])], ['Yazdır', () => yazdir(ad)], !e.ekli && ['Adını değiştir', () => adlandir(ad)], ['Dosya bilgisi', () => bilgi(ad)], [e.ekli ? 'Listeden kaldır' : 'Sil', () => sil([ad])]].filter(Boolean);
   l.forEach(([a, f]) => { const b = document.createElement('button'); b.textContent = T(a); b.onclick = () => { m.remove(); f(); }; m.append(b); });
   document.body.append(m); m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + 'px';
   m.firstChild.focus(); setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true })); m.onkeydown = e => { if (e.key === 'Escape') m.remove(); };
@@ -249,7 +250,7 @@ function dosyaMenu(ad, r) {
 function dosyaAc(ad) { /\.pdf$/i.test(ad) ? oku(ad, 0) : api('dosya_ac', ad); }
 async function paylas(l) { await api('paylas', l); tost(T('% dosya panoya kopyalandı. WhatsApp, e-posta veya bir klasörde Ctrl+V ile yapıştırın.', l.length), { sure: 8000 }); }
 async function adlandir(ad) { const u = ad.match(/\.\w+$/)[0], y = await kutu(`<h2>${T('Adını değiştir')}</h2><input type="text" name="ad" style="width:100%" value="${kac(ad.slice(0, -u.length))}">`, T('Kaydet')); if (y?.ad.trim()) { await api('adlandir', ad, y.ad.trim() + u); dosyaYukle(); } }
-async function sil(l) { if (await kutu(`<h2>${T('% dosya silinsin mi?', l.length)}</h2><p class="sec">${l.slice(0, 5).map(kac).join('<br>')}${l.length > 5 ? '<br>…' : ''}</p><p class="soluk">${T('Geri Dönüşüm Kutusu\'na taşınır.')}</p>`, T('Sil'))) { try { await api('sil', l); } finally { secim = null; dosyaYukle(); } } }
+async function sil(l) { const e = l.filter(a => a.includes('\\')).length, hep = e === l.length; if (await kutu(`<h2>${T(hep ? '% dosya listeden kaldırılsın mı?' : '% dosya silinsin mi?', l.length)}</h2><p class="sec">${l.slice(0, 5).map(a => kac(adi(a))).join('<br>')}${l.length > 5 ? '<br>…' : ''}</p><p class="soluk">${hep ? T('Dosyalar bilgisayarınızda yerinde kalır.') : T('Geri Dönüşüm Kutusu\'na taşınır.') + (e ? ' ' + T('Bilgisayardan eklenen % dosya yalnızca listeden çıkar, yerinde kalır.', e) : '')}</p>`, T(hep ? 'Listeden kaldır' : 'Sil'))) { try { await api('sil', l); } finally { secim = null; dosyaYukle(); } } }
 async function bilgi(ad) { const b = await api('bilgi', ad); kutu(`<h2>${T('Dosya bilgisi')}</h2><dl>${[['Ad', b.ad], ['Boyut', boyut(b.boyut)], ['Tarih', tarih(b.tarih)], ['Sayfa sayısı', b.sayfa], ['Başlık', b.baslik], ['Yazar', b.yazar], ['Konum', b.yol]].filter(x => x[1]).map(([a, d]) => `<dt>${T(a)}</dt><dd>${kac(d)}</dd>`).join('')}</dl>`); }
 async function yazdir(ad) {
   if (!/\.pdf$/i.test(ad)) return api('yazdir_diger', ad);
@@ -265,7 +266,7 @@ async function yazdir(ad) {
 const O = { ad: '', no: 0, toplam: 0, en: 900, okuyor: false, tur: 0, parca: [], i: 0 }, S = $('#ses');
 async function oku(ad, no, vurgu) {
   O.ad = ad; const y = $('#okuyucu'); y.hidden = false;
-  y.innerHTML = `<header><button class="sim" id="okapat" aria-label="${T('Kapat')}">${ik('geri')}</button><div class="ad">${kac(ad)}</div><button class="sim" id="oeksi" aria-label="${T('Küçült')}">−</button><button class="sim" id="oarti" aria-label="${T('Büyüt')}">+</button></header>
+  y.innerHTML = `<header><button class="sim" id="okapat" aria-label="${T('Kapat')}">${ik('geri')}</button><div class="ad" title="${kac(ad)}">${kac(adi(ad))}</div><button class="sim" id="oeksi" aria-label="${T('Küçült')}">−</button><button class="sim" id="oarti" aria-label="${T('Büyüt')}">+</button></header>
   <div id="sayfayer" tabindex="0"></div><footer><div id="altyazi" hidden></div><button class="sim" id="ogeri" aria-label="${T('Önceki sayfa')}">${ik('geri')}</button><input type="number" id="ono" min="1" aria-label="${T('Sayfa')}"><span class="soluk" id="otop"></span><button class="sim" id="oileri" aria-label="${T('Sonraki sayfa')}">${ik('ileri')}</button>
   <span style="width:18px"></span><button class="sim" id="oynat"></button><select id="ohiz" aria-label="${T('Hız')}">${[.75, 1, 1.25, 1.5, 1.75, 2].map(h => `<option value="${h}" ${h === A.hiz ? 'selected' : ''}>${h.toLocaleString(A.dil)}×</option>`).join('')}</select><select id="odil" aria-label="${T('Sesli okuma dili')}"><option value="tr">Türkçe</option><option value="en">English</option></select></footer>`;
   $('#odil').value = A.ses_dili;
@@ -308,7 +309,7 @@ function sustur() { O.tur++; O.okuyor = false; O.kes?.(); S.pause(); S.removeAtt
 function oynatDegis() { if (!O.okuyor) return seslendir(O.no, 0); if (!S.src) return; S.paused ? S.play() : S.pause(); }
 S.onpause = S.onplay = dugmeCiz;
 function medya() { // kulaklık ve klavye medya düğmeleri
-  const m = navigator.mediaSession; if (!m) return; m.metadata = new MediaMetadata({ title: O.ad.replace(/\.pdf$/i, ''), artist: `PDFindir · ${T('Sayfa')} ${O.no + 1}` }); m.playbackState = 'playing';
+  const m = navigator.mediaSession; if (!m) return; m.metadata = new MediaMetadata({ title: adi(O.ad).replace(/\.pdf$/i, ''), artist: `PDFindir · ${T('Sayfa')} ${O.no + 1}` }); m.playbackState = 'playing';
   m.setActionHandler('play', () => S.play()); m.setActionHandler('pause', () => S.pause()); m.setActionHandler('nexttrack', () => atla(O.no + 1)); m.setActionHandler('previoustrack', () => atla(O.no - 1));
 }
 
@@ -324,8 +325,8 @@ function ekAra() {
 }
 function araCiz() {
   const y = $('#as'), a = arananlar; if (!y || !a) return; const g = Map.groupBy(a.s, x => x.ad);
-  y.innerHTML = `<p class="soluk">${a.bitti ? T('% sonuç', a.s.length + (a.kes ? '+' : '')) : T('% dosyaya bakıldı', `${a.i || 0} / ${a.n}`)}</p>` + [...g].map(([ad, l]) => `<div class="kart"><h2>${kac(ad)}</h2>${l.map(x => `<button class="sonuc" data-ad="${kac(ad)}" data-n="${x.sayfa - 1}"><span class="soluk kucuk">${T('Sayfa')} ${x.sayfa}</span><br>${kac(x.on)}<mark>${kac(x.es)}</mark>${kac(x.son)}</button>`).join('')}</div>`).join('')
-    + (a.bitti && a.bos.length ? `<p class="soluk kucuk">${T('Metni olmadığı için aranamayanlar (taranmış, bozuk ya da parolalı):')} ${a.bos.map(kac).join(', ')}</p>` : '');
+  y.innerHTML = `<p class="soluk">${a.bitti ? T('% sonuç', a.s.length + (a.kes ? '+' : '')) : T('% dosyaya bakıldı', `${a.i || 0} / ${a.n}`)}</p>` + [...g].map(([ad, l]) => `<div class="kart"><h2>${kac(adi(ad))}</h2>${l.map(x => `<button class="sonuc" data-ad="${kac(ad)}" data-n="${x.sayfa - 1}"><span class="soluk kucuk">${T('Sayfa')} ${x.sayfa}</span><br>${kac(x.on)}<mark>${kac(x.es)}</mark>${kac(x.son)}</button>`).join('')}</div>`).join('')
+    + (a.bitti && a.bos.length ? `<p class="soluk kucuk">${T('Metni olmadığı için aranamayanlar (taranmış, bozuk ya da parolalı):')} ${a.bos.map(x => kac(adi(x))).join(', ')}</p>` : '');
   $$('.sonuc', y).forEach(b => b.onclick = () => oku(b.dataset.ad, +b.dataset.n));
 }
 

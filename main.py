@@ -183,7 +183,7 @@ class Api:
         s = self._u.pencere.create_file_dialog(
             webview.FileDialog.OPEN, allow_multiple=True,
             file_types=("Belgeler (*.pdf;*.doc;*.docx;*.xls;*.xlsx;*.ppt;*.pptx;*.epub;*.zip;*.odt;*.rtf;*.txt)",))
-        return belgeler.iceri_al(s)
+        return {"secilen": len(s or []), "yeni": belgeler.yerinden_ekle(s)}
 
     @guvenli
     def favori(self, ad):
