@@ -295,7 +295,7 @@ class Api:
         return arastirma.yaz(k)
 
     @guvenli
-    def pdf_kunye(self, ad, no): return self._u.atif.pdf_kunye(ad, int(no))
+    def pdf_kunye(self, ad, no, yeniden=False): return self._u.atif.pdf_kunye(ad, int(no), bool(yeniden))
 
     @guvenli
     def pdf_kunye_kaydet(self, ad, k, no): self._u.atif.pdf_kaydet(ad, k, int(no))

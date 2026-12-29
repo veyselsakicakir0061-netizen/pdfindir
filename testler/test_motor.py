@@ -445,6 +445,34 @@ def test_ad_degisimi():
     assert json.loads((yeni / "veri" / "ekli.json").read_text(encoding="utf-8")) == {str(yeni / "OCR PDF'ler" / "k.pdf"): 1}
 
 
+def test_kunye():
+    import kunye
+    kapak = "T.C.\nOTUZ MAYIS ÜNİVERSİTESİ\nSOSYAL BİLİMLER ENSTİTÜSÜ\nTARİH ANABİLİM DALI\nII. ABDÜLHAMİD DÖNEMİNDE\nRİZE VE “ÇAY” (1876-1909)\nDOKTORA TEZİ\nAyşe YILMAZ\nDanışman\nProf. Dr. Ali KAYA\nSAMSUN-2015"
+    k = kunye.bul([kapak], 300, "", "pc", "dosya")
+    assert k == {"tur": "tez", "yazar": "Ayşe Yılmaz", "baslik": "II. Abdülhamid Döneminde Rize ve “Çay” (1876-1909)", "eser": "Doktora tezi",
+                 "yayinevi": "Otuz Mayıs Üniversitesi", "yil": "2015"}, k
+    y = arastirma.yaz({**k, "sayfa": "12"})
+    assert y["dipnot"] == "Ayşe Yılmaz, “II. Abdülhamid Döneminde Rize ve ‘Çay’ (1876-1909)” (Doktora tezi, Otuz Mayıs Üniversitesi, 2015), 12.", y
+    assert y["kaynakca"] == "Yılmaz, Ayşe. “II. Abdülhamid Döneminde Rize ve ‘Çay’ (1876-1909).” Doktora tezi, Otuz Mayıs Üniversitesi, 2015.", y
+    m = kunye.bul(["2021 7 / 13 (215-247)\nKaya, Ali, “Rize Kalesi Üzerine”, Deneme Araştırmaları Dergisi, 7/13, ss.215-247.\nDOI: 10.1234/abc.5"], 33)
+    assert (m["tur"], m["yazar"], m["baslik"], m["eser"], m["cilt"], m["sayi"], m["aralik"], m["yil"]) == \
+        ("makale", "Ali Kaya", "Rize Kalesi Üzerine", "Deneme Araştırmaları Dergisi", "7", "13", "215-247", "2021"), m
+    b = kunye.bul(["Rize Tarihi\nAli Kaya", "Deneme Yayınları, İstanbul 1998\nISBN 975"], 200)
+    assert (b["tur"], b["yazar"], b["baslik"], b["yayinevi"], b["yer"], b["yil"]) == ("kitap", "Ali Kaya", "Rize Tarihi", "Deneme Yayınları", "İstanbul", "1998"), b
+    assert kunye.ad_buyut("19. YÜZYILIN OF KAZASI") == "19. Yüzyılın Of Kazası" and kunye.ad_buyut("RİZE'NİN OF İLÇESİ") == "Rize'nin Of İlçesi"
+    assert kunye.ad_buyut("RIZE DÖNEMI RESIMLERI") == "Rıze Dönemi Resimleri" and kunye.ad_buyut("JOURNAL OF BLACK SEA STUDIES") == "Journal of Black Sea Studies"
+    # Kapakta olmayan ad yazar sayılmaz
+    c = kunye.bul(["Bu eserin;\nhazırlanması\nDeneme Kurumu\nProje Sahibi\nBüyük Şehir\nVeli Demir\nAli Kaya"], 90, "", "", "dosya adı")
+    assert (c["tur"], c["baslik"], c["yazar"]) == ("kitap", "dosya adı", ""), c
+    assert kunye.bul([""], 5, "", "YOK", "Bilinmeyen")["baslik"] == "Bilinmeyen"
+    assert kunye.sayfa_farki(kunye.sayfa_numaralari(["kapak", "iii"] + [f"metin {i}\nson\n{i}" for i in range(1, 9)])) == -2
+    n = kunye.sayfa_numaralari([str(i) for i in range(1, 21)] + ["levha", "levha"] + [str(i) for i in range(21, 31)])
+    assert kunye.sayfa_farki(n, 5) == 0 and kunye.sayfa_farki(n, 28) == -2  # araya numarasız levha girmiş
+    assert kunye.sayfa_farki(kunye.sayfa_numaralari([f"Ad {1950 + i}" for i in range(9)] + ["x"] * 30), 5) is None  # doğum yılları
+    assert kunye.sayfa_farki(kunye.sayfa_numaralari(["a", "b 7", "c"]), 2) is None
+    assert belgeler._satir_birlestir("ÇEġMELER ĠLE DanıĢman") == "ÇEŞMELER İLE Danışman"
+
+
 def test_guncelleme():
     s = guncelleme.surum_sayisi
     assert s("v1.10.0") > s("1.9.9")

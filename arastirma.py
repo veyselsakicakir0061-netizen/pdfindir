@@ -8,6 +8,7 @@ import html
 import re
 import time
 import uuid
+from urllib.parse import quote
 
 import requests
 
@@ -81,6 +82,20 @@ def metni_isle(metin, konu=""):
     return {"kunye": k, "bolumler": bolum[:12], "kaynakca": kaynaklar[:300]}
 
 
+def doi_kunyesi(doi):
+    """Makalenin DOI numarasıyla Crossref kaydı; ulaşılamazsa boş. Belgeden yalnızca DOI gönderilir."""
+    try:
+        r = requests.get("https://api.crossref.org/works/" + quote(doi), timeout=6, headers={"User-Agent": "Sahaf"})
+        x = r.json()["message"] if r.status_code == 200 else {}
+    except (requests.RequestException, ValueError, KeyError):
+        return {}
+    temiz = lambda s: " ".join(html.unescape(re.sub(r"<[^>]+>", " ", s or "")).split())
+    tarih = ((x.get("published-print") or x.get("issued") or {}).get("date-parts") or [[None]])[0][0]
+    return {"baslik": temiz((x.get("title") or [""])[0]), "eser": temiz((x.get("container-title") or [""])[0]),
+            "yazar": "; ".join(" ".join(filter(None, (y.get("given"), y.get("family")))) for y in x.get("author", [])),
+            "cilt": x.get("volume", ""), "sayi": x.get("issue", ""), "aralik": x.get("page", "") if "-" in x.get("page", "") else "", "yil": str(tarih or "")}
+
+
 def makale_ara(konu):
     if not konu.strip():
         raise Hata("Bir konu yazın.")
@@ -148,6 +163,10 @@ def _dipnot(k):
     if k["tur"] == "kitap":
         kunye = _kunye(k)
         return bas + _egik(b) + (f" ({kunye})" if kunye else "") + (f", {k['sayfa']}" if k["sayfa"] else "") + "."
+    b = _ic_tirnak(b)
+    if k["tur"] == "tez":
+        ic = ", ".join(filter(None, (k["eser"], k["yayinevi"], k["yil"])))
+        return f"{bas}“{b}”" + (f" ({ic})" if ic else "") + (f", {k['sayfa']}" if k["sayfa"] else "") + "."
     if k["tur"] == "makale":
         s = f"{bas}“{b},” {_egik(k['eser'])}" + (f" {k['cilt']}" if k["cilt"] else "") + (f", sy. {k['sayi']}" if k["sayi"] else "")
         s += (f" ({k['yil']})" if k["yil"] else "") + (f": {k['sayfa']}" if k["sayfa"] else "")
@@ -179,6 +198,9 @@ def _kaynakca(k):
     b = k["baslik"]
     if k["tur"] == "kitap":
         return f"{bas}{_egik(b)}. {_kunye(k)}".rstrip(". ") + "."
+    b = _ic_tirnak(b)
+    if k["tur"] == "tez":
+        return f"{bas}“{b}.” " + ", ".join(filter(None, (k["eser"], k["yayinevi"], k["yil"]))) + "."
     if k["tur"] == "makale":
         s = f"{bas}“{b}.” {_egik(k['eser'])}" + (f" {k['cilt']}" if k["cilt"] else "") + (f", sy. {k['sayi']}" if k["sayi"] else "")
         s += (f" ({k['yil']})" if k["yil"] else "") + (f": {aralik}" if aralik else "") + "."
@@ -192,6 +214,11 @@ def _kaynakca(k):
     if k["url"] and not k["cilt"]:
         s += (f" Erişim {k['erisim']}." if k["erisim"] else "") + f" {k['url']}."
     return s
+
+
+def _ic_tirnak(b):
+    """Tırnak içindeki başlığın kendi tırnakları tek olur."""
+    return b.replace("“", "‘").replace("”", "’")
 
 
 def dipnot(k):
@@ -214,6 +241,7 @@ ALANLAR = ("tur", "yazar", "baslik", "eser", "yer", "yayinevi", "yil", "cilt", "
 class Atiflar:
     def __init__(self):
         self.l = json_oku("atiflar.json", [])
+        self._okunan, self._numaralar = {}, {}  # PDF'lerden okunanlar (bu oturumda)
         self.pdfler = json_oku("kunyeler.json", {})  # PDF başına künye: bir kez yazılır, hatırlanır
 
     def hepsi(self):
@@ -227,7 +255,7 @@ class Atiflar:
         t = {a: x[:600] for a, x in _alanlar(k).items()}
         if not t["baslik"]:
             raise Hata("Başlık boş olamaz.")
-        if t["tur"] not in ("ansiklopedi", "kitap", "makale"):
+        if t["tur"] not in ("ansiklopedi", "kitap", "makale", "tez"):
             t["tur"] = "kitap"
         t["id"] = k.get("id") or uuid.uuid4().hex
         for i, x in enumerate(self.l):
@@ -242,23 +270,52 @@ class Atiflar:
         self.l = [x for x in self.l if x["id"] != kimlik]
         json_yaz("atiflar.json", self.l)
 
-    def pdf_kunye(self, ad, no):
+    def _metin(self, ad):
+        import belgeler
+        try:
+            return belgeler.metinler(ad)
+        except Hata:  # metni okunamayan PDF'e de elle atıf yazılabilsin
+            return []
+
+    def _pdften(self, ad, bilgi):
+        """PDF'in kendi metninden künye."""
+        import kunye
+        if ad not in self._okunan:
+            m = self._metin(ad)
+            k = kunye.bul(m[:8] + m[-1:], len(m), bilgi["ic_baslik"], bilgi["yazar"], bilgi["baslik"])
+            if k["tur"] == "makale" and k.get("url") and not (k.get("eser") and k.get("aralik") and k["yazar"]):
+                for a, b in doi_kunyesi(k["url"].split("doi.org/")[1]).items():
+                    if b and not (a in ("baslik", "yazar") and k.get(a)):  # başlık ve yazar PDF'te yazıldığı gibi kalsın
+                        k[a] = b
+            self._okunan[ad] = k
+        return self._okunan[ad]
+
+    def _sayfa(self, ad, no, bilgi):
+        """no. sayfanın (1'den başlar) üzerinde basılı numara; bulunamazsa PDF'teki sırası."""
+        import kunye
+        if ad not in self._numaralar:
+            self._numaralar[ad] = kunye.sayfa_numaralari(self._metin(ad))
+        fark = kunye.sayfa_farki(self._numaralar[ad], no)
+        return str(no + fark) if fark is not None and no + fark > 0 else bilgi["etiket"] or str(no)
+
+    def pdf_kunye(self, ad, no, yeniden=False):
         """PDF'in künyesi ve no. sayfanın (1'den başlar) atıfta yazılacak numarası."""
         import belgeler
-        k = self.pdfler.get(ad)
+        k = None if yeniden else self.pdfler.get(ad)
         bilgi = belgeler.kunye_bilgisi(ad, no - 1)
         if k:
             fark = k.get("fark")
-            sayfa = str(no + fark) if fark is not None and no + fark > 0 else bilgi["etiket"] or str(no)
+            sayfa = str(no + fark) if fark is not None and no + fark > 0 else self._sayfa(ad, no, bilgi)
             return {**_alanlar(k), "sayfa": sayfa, "kayitli": True}
-        return {**_alanlar({}), "tur": "kitap", "baslik": bilgi["baslik"], "yazar": bilgi["yazar"],
-                "sayfa": bilgi["etiket"] or str(no), "kayitli": False}
+        return {**_alanlar({}), **self._pdften(ad, bilgi), "sayfa": self._sayfa(ad, no, bilgi), "kayitli": False}
 
     def pdf_kaydet(self, ad, k, no):
+        import belgeler
         t = _alanlar(k)
         m = re.match(r"\d+", t["sayfa"])
-        onceki = self.pdfler.get(ad, {}).get("fark")
-        t["fark"] = int(m[0]) - no if m else onceki
+        t["fark"] = int(m[0]) - no if m else self.pdfler.get(ad, {}).get("fark")
+        if m and m[0] == self._sayfa(ad, no, belgeler.kunye_bilgisi(ad, no - 1)):
+            t["fark"] = None  # kullanıcı değiştirmedi: her sayfada yeniden bakılsın
         t["sayfa"] = ""
         self.pdfler[ad] = t
         json_yaz("kunyeler.json", self.pdfler)

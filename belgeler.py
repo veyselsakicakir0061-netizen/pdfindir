@@ -221,6 +221,8 @@ def _satir_birlestir(t):
     """Satır sonunda bölünen kelimeleri birleştirir. pdfium tireyi U+FFFE, OCR ise U+00AD ile işaretler."""
     t = t.replace("\r\n", "\n").replace("\xa0", " ")
     t = re.sub(r"(?<=\w)\xad[ \t]*\n[ \t]*(?=\w)", "", t.replace("\ufffe\n", "").replace("\ufffe", ""))
+    if re.search("[ĠĢ]", t) and not re.search("[ķļņāēūĶĻŅĀĒŪ]", t):  # eski tezlerde bozuk Türkçe harf kodları
+        t = t.translate({ord("Ġ"): "İ", ord("ġ"): "Ş", ord("Ģ"): "ş"})
     return t.replace("\xad", "-")
 
 
@@ -229,7 +231,7 @@ def metinler(ad):
     p = yol(ad)
     s = p.stat()
     METIN.mkdir(exist_ok=True)
-    dosya = METIN / (hashlib.sha1(f"2|{ad}|{s.st_size}|{s.st_mtime_ns}".encode()).hexdigest() + ".json")
+    dosya = METIN / (hashlib.sha1(f"3|{ad}|{s.st_size}|{s.st_mtime_ns}".encode()).hexdigest() + ".json")
     try:
         return json.loads(dosya.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -303,12 +305,12 @@ def kunye_bilgisi(ad, no):
         b = _belge(ad)
         m = b.get_metadata_dict()
         etiket = (b.get_page_label(no) or "").strip() if 0 <= no < len(b) else ""
-    baslik = " ".join(m.get("Title", "").split())
+    baslik = ic_baslik = " ".join(m.get("Title", "").split())
     ham = _OCR_ADI.sub("", yol(ad).name.rsplit(".", 1)[0])
     if len(baslik) < 4 or baslik.lower().startswith(("microsoft word", "untitled", "adsız")) \
             or uzanti(baslik) in BELGE | {"indd", "tex", "dvi", "qxd"}:
-        baslik = " ".join(ham.replace("_", " ").split())
-    return {"baslik": baslik, "yazar": " ".join(m.get("Author", "").split()), "etiket": etiket}
+        baslik, ic_baslik = " ".join(ham.replace("_", " ").split()), ""
+    return {"baslik": baslik, "ic_baslik": ic_baslik, "yazar": " ".join(m.get("Author", "").split()), "etiket": etiket}
 
 
 def adlandir(ayar, ad, yeni):
