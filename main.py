@@ -58,7 +58,7 @@ class Api:
     def baslangic(self):
         import ag
         u = self._u
-        return {"ayar": u.ayar.disari(), "surum": ortak.SURUM, "depo": u.gun.depo, "klasor": str(INDIRILENLER),
+        return {"ayar": u.ayar.disari(), "surum": ortak.SURUM, "klasor": str(INDIRILENLER),
                 "saglayici": {k: {"ad": v["ad"], "ip": v["ip"][0]} for k, v in ag.SAGLAYICI.items()}}
 
     @guvenli
@@ -88,8 +88,6 @@ class Api:
         if ad == "hiz":
             deger = max(0.5, min(deger, 3))
         self._u.ayar[ad] = deger
-        if ad == "depo":
-            return self._u.gun.depo
 
     @guvenli
     def ac(self, hedef):

@@ -88,14 +88,14 @@ class Ayarlar:
     VARSAYILAN = {
         "dil": "tr", "tema": "koyu", "ses_dili": "tr", "hiz": 1.0,
         "yalniz_wifi": False, "ayni_anda": 3, "tepsi": True, "pano": True,
-        "guncelleme_denetle": True, "depo": "", "dns_acik": False,
+        "guncelleme_denetle": True, "dns_acik": False,
         "dns": "cloudflare", "engellenen": 0, "favoriler": [], "sistem_dns_yedek": None,
         "tepsi_bildirildi": False,
     }
     # Arayüzün doğrudan değiştirebileceği alanlar
     ACIK = {"dil": ("tr", "en"), "tema": ("koyu", "acik"), "ses_dili": ("tr", "en"), "hiz": float,
             "yalniz_wifi": bool, "ayni_anda": (1, 2, 3, 4, 5), "tepsi": bool, "pano": bool,
-            "guncelleme_denetle": bool, "depo": str}
+            "guncelleme_denetle": bool}
 
     def __init__(self):
         self._k = threading.RLock()
