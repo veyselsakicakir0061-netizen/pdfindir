@@ -48,24 +48,22 @@ class Guncelleyici:
 
     @property
     def depo(self):
-        d = (self.a["depo"] or ortak.DEPO).strip()
-        d = re.sub(r"^https?://(www\.)?github\.com/", "", d).strip("/").removesuffix(".git")
-        return d if re.fullmatch(r"[\w.-]+/[\w.-]+", d) else ""
+        return ortak.DEPO
 
     def denetle(self):
         if not self.depo:
-            raise Hata("Önce ayarlardan GitHub deposunu yazın (kullanıcı/depo).")
+            raise Hata("Bu kopyada güncelleme kapalı.")
         if self.durum["asama"] in ("indiriliyor", "hazir"):
             return self.durum
         try:
             r = requests.get(f"https://api.github.com/repos/{self.depo}/releases/latest", timeout=15,
                              headers={"Accept": "application/vnd.github+json", "User-Agent": "PDFindir"})
         except requests.RequestException as e:
-            raise Hata("GitHub'a ulaşılamadı.") from e
+            raise Hata("Güncelleme sunucusuna ulaşılamadı.") from e
         if r.status_code == 404:
-            raise Hata("Bu depoda yayımlanmış sürüm yok ya da depo gizli.")
+            raise Hata("Yayımlanmış sürüm bulunamadı.")
         if r.status_code != 200:
-            raise Hata("GitHub şu an yanıt vermiyor.")
+            raise Hata("Güncelleme sunucusu şu an yanıt vermiyor.")
         j = r.json()
         if surum_sayisi(j.get("tag_name")) <= surum_sayisi(ortak.SURUM):
             self.durum = {**self.durum, "asama": "guncel", "surum": ortak.SURUM, "hata": ""}
