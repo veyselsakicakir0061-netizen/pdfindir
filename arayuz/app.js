@@ -100,10 +100,10 @@ const DURUM = { sirada: 'Sırada', duraklatildi: 'Duraklatıldı', wifi: 'Wi-Fi 
 function satir(r) {
   const y = r.boyut ? r.inen / r.boyut : 0, u = (r.ad.match(/\.(\w{2,4})$/)?.[1] || 'pdf').toLowerCase(), s = r.durum;
   const kalan = r.hiz && r.boyut ? Math.round((r.boyut - r.inen) / r.hiz) : 0;
-  let alt = s === 'indiriliyor' ? `${boyut(r.inen)}${r.boyut ? ' / ' + boyut(r.boyut) : ''}${r.hiz ? ` · ${boyut(r.hiz)}/${T('sn')}` : ''}${kalan ? ` · ${kalan > 90 ? T('% dk kaldı', Math.round(kalan / 60)) : T('% sn kaldı', kalan)}` : ''}`
+  let alt = r.arama ? T('Link açılmıyor, İnternet Arşivi aranıyor…') : s === 'indiriliyor' ? `${boyut(r.inen)}${r.boyut ? ' / ' + boyut(r.boyut) : ''}${r.hiz ? ` · ${boyut(r.hiz)}/${T('sn')}` : ''}${kalan ? ` · ${kalan > 90 ? T('% dk kaldı', Math.round(kalan / 60)) : T('% sn kaldı', kalan)}` : ''}`
     : s === 'hata' ? `<span class="hata">${kac(T(r.hata))}</span>` : s === 'bekliyor' ? `${kac(T(r.hata))} (${T('%. deneme', r.deneme)})`
       : s === 'bitti' ? `<span class="iyi">${T('İndirildi')}</span> · ${boyut(r.boyut)}${r.ayni ? ` · <span class="hata">${kac(T('% ile aynı içerik', r.ayni))}</span>` : ''}` : T(DURUM[s]) + (r.inen ? ` · ${boyut(r.inen)}` : '');
-  if (r.kaynak) alt += ` · ${r.kaynak}`;
+  if (r.arsiv) alt += ` · ${T('İnternet Arşivi kopyası, %', r.arsiv)}`; else if (r.kaynak) alt += ` · ${r.kaynak}`;
   const d = (i, ik_, ad) => `<button class="sim" data-is="${i}" title="${T(ad)}" aria-label="${T(ad)}">${ik(ik_)}</button>`;
   let dug = '';
   if (s === 'hata') dug = `${r.kod === 'silinmis' ? `<button class="d ana mini" data-is="arsiv">${T('Arşivde ara')}</button>` : r.kod === 'sayfa' ? `<button class="d ana mini" data-is="sayfa">${T('Sayfada PDF bul')}</button>` : ''}<button class="d mini" data-is="devam">${T('Yeniden dene')}</button>`;
@@ -126,7 +126,7 @@ document.addEventListener('click', async e => {
   const is = b.dataset.is;
   if (is === 'ac') return dosyaAc(r.dosya);
   if (is === 'sayfa') { mod = 'sayfa'; modCiz(); $('#link').value = r.ham; return $('#git').click(); }
-  if (is === 'arsiv') return mesgul(b, async () => { tost(T('İnternet Arşivi aranıyor…')); const a = await api('arsiv', r.ham); await indir(a.url, true); await api('kaldir', r.id); tost(T('% tarihli kopya bulundu, indiriliyor.', a.tarih)); });
+  if (is === 'arsiv') return mesgul(b, async () => { tost(T('İnternet Arşivi aranıyor…')); const a = await api('arsiv', r.url); await indir(a.url, true); await api('kaldir', r.id); tost(T('% tarihli kopya bulundu, indiriliyor.', a.tarih)); });
   if (is === 'kaldir' && !['bitti', 'hata'].includes(r.durum) && r.inen && !await kutu(`<h2>${T('İndirme iptal edilsin mi?')}</h2><p class="sec">${kac(r.ad)}</p>`, T('İptal et'))) return;
   await api(is, r.id); await yenile();
 });
@@ -331,7 +331,7 @@ async function aAtif() {
 
 /* ---------- özellikler, ayarlar ---------- */
 function ekOzellik() {
-  const g = [['İndirme', ['PDF linki yapıştırma, sürükleme ya da tarayıcıdan gönderme', 'Bağlantı kopunca bekleme ve kaldığı yerden devam', 'Drive, Docs, Dropbox, GitHub ve arXiv linkleri', 'Bir sayfada ya da bütün sitede PDF arama', 'Silinmiş linkin İnternet Arşivi kopyası', 'Aynı dosya uyarısı, yalnızca Wi-Fi ile indirme']],
+  const g = [['İndirme', ['PDF linki yapıştırma, sürükleme ya da tarayıcıdan gönderme', 'Bağlantı kopunca bekleme ve kaldığı yerden devam', 'Drive, Docs, Dropbox, GitHub ve arXiv linkleri', 'Bir sayfada ya da bütün sitede PDF arama', 'Link açılmazsa İnternet Arşivi kopyasını kendiliğinden bulma', 'Aynı dosya uyarısı, yalnızca Wi-Fi ile indirme']],
   ['Dosyalar', ['PDF ve diğer belgeler için ayrı listeler', 'Ada göre arama, favoriler, kapaklar', 'Ad değiştirme, paylaşma, yazdırma, silme', 'Toplu seçim']],
   ['Okuma ve araştırma', ['Türkçe ve İngilizce sesli okuma', 'Kulaklık ve klavye medya düğmeleri', 'PDF metinlerinde sayfa numaralı arama', 'TDV maddesi inceleme ve makale arama', 'Chicago dipnot ve kaynakça']],
   ['Uygulama', ['Koyu ve açık tema, Türkçe ve İngilizce', 'Uygulama içinden güncelleme', 'Mini pencere ve saatin yanındaki simge', 'Bu ay, geçen ay ve toplam istatistik']]];

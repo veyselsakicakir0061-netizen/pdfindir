@@ -10,12 +10,13 @@ import uuid
 import requests
 
 import ag
+import tarama
 from linkler import BELGE, MIME, adres_adi, baslik_adi, cevir, temiz_ad, uzanti
 from ortak import INDIRILENLER, UA, VERI, Hata, istisna_yaz, json_oku, json_yaz
 
 PARCA = VERI / "parca"
 SON_DENEME = 60
-ALAN = ("id", "url", "ham", "ad", "kaynak", "durum", "boyut", "inen", "hiz", "hata", "kod", "deneme", "dosya", "ayni", "eklenme")
+ALAN = ("id", "url", "ham", "ad", "kaynak", "durum", "boyut", "inen", "hiz", "hata", "kod", "deneme", "dosya", "ayni", "eklenme", "arama", "arsiv")
 
 
 class Kalici(Exception):
@@ -71,7 +72,7 @@ class Indirici:
         self._kirli = False
         self.biten = []  # bildirim bekleyenler
         for r in self.liste:
-            r["hiz"] = 0
+            r["hiz"], r["arama"] = 0, False
             if r["durum"] in ("indiriliyor", "bekliyor", "wifi"):
                 r["durum"] = "sirada"
         kullanilan = {r["id"] for r in self.liste}
@@ -89,7 +90,7 @@ class Indirici:
         with self.k:
             if not zorla:
                 for r in self.liste:
-                    if r["url"] == yeni and (r["durum"] != "bitti" or (INDIRILENLER / r["dosya"]).exists()):
+                    if yeni in (r["url"], r.get("asil")) and (r["durum"] != "bitti" or (INDIRILENLER / r["dosya"]).exists()):
                         return {"ayni": r["ad"]}
                 ad = adres_adi(yeni)
                 if uzanti(ad) in BELGE and (INDIRILENLER / ad).exists():
@@ -211,20 +212,45 @@ class Indirici:
                          "hata": str(e) if isinstance(e, Gecici) else "Bağlantı koptu, yeniden denenecek."}
                 if n >= SON_DENEME:
                     sonuc.update(durum="hata", hata="Bağlantı kurulamadı.", kod="ag")
+                if n >= 3 and any(x in str(e) for x in ("NameResolutionError", "getaddrinfo failed", "Adres bulunamadı")):
+                    sonuc["kod"] = "adres"  # site kapanmış olabilir
         except OSError:
             istisna_yaz("Dosya yazma")
             sonuc = {"durum": "hata", "hata": "Dosya diske yazılamadı. Boş alanı ve klasör iznini denetleyin.", "kod": ""}
         except Exception:
             istisna_yaz("İndirme")
             sonuc = {"durum": "hata", "hata": "Beklenmeyen bir hata oldu.", "kod": ""}
+        try:
+            sonuc = self._arsive_bak(r, sonuc)
+        except Exception:
+            istisna_yaz("Arşiv araması")
         with self.k:
             self._aktif.discard(r["id"])
+            r["arama"] = False
             r["hiz"] = 0
             if r["durum"] == "indiriliyor":
                 r.update(sonuc)
             if r["durum"] == "iptal":
                 self._parca(r).unlink(missing_ok=True)
             self._kaydet()
+
+    def _arsive_bak(self, r, sonuc):
+        """Link açılmıyorsa İnternet Arşivi'ndeki kopyaya geçer."""
+        kod = sonuc.get("kod", "")
+        pdf_yerine_sayfa = kod == "sayfa" and uzanti(adres_adi(r["url"])) in BELGE
+        if r.get("arsiv") or r["durum"] != "indiriliyor" or not (
+                kod in ("silinmis", "ag", "adres") or pdf_yerine_sayfa or (kod == "izin" and not r["kaynak"])):
+            return sonuc
+        r["arama"] = True
+        try:
+            a = tarama.arsivde_bul(r["url"])
+        except tarama.KopyaYok:
+            return {"durum": "hata", "kod": "yok", "hata": "PDF ne bu linkte ne de İnternet Arşivi'nde bulundu."}
+        except Hata as e:  # arşive ulaşılamadı
+            return sonuc if sonuc["durum"] == "bekliyor" else {"durum": "hata", "kod": "silinmis", "hata": str(e)}
+        self._parca(r).unlink(missing_ok=True)
+        return {"durum": "sirada", "asil": r["url"], "url": a["url"], "arsiv": a["tarih"], "etag": "", "uzanti": "",
+                "boyut": 0, "inen": 0, "hata": "", "kod": "", "deneme": 0, "sonra": 0}
 
     def _indir(self, r):
         p = self._parca(r)
