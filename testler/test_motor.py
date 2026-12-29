@@ -379,6 +379,45 @@ def test_ocr():
     assert str(dis / "k (OCR).pdf") in gorunen() and str(dis / "k.pdf") not in gorunen()
 
 
+def test_tasima():
+    import json
+    b = Path(tempfile.mkdtemp(prefix="pdfindir-tasima-"))
+    exe, ocr_, yeni = b / "exe", b / "Belgeler" / "OCR PDF'ler", b / "Belgeler" / ortak.UYGULAMA_KLASORU
+    for k in (exe / "veri" / "parca", exe / "indirilenler" / "alt", ocr_, yeni):
+        k.mkdir(parents=True)
+    # Uygulamaya ait olmayan "indirilenler" klasörüne dokunulmaz
+    (exe / "indirilenler" / "a.pdf").write_bytes(b"a")
+    ortak.eskiden_tasi(exe, ocr_, yeni)
+    ortak.bekleyeni_tasi(yeni)
+    assert (exe / "indirilenler" / "a.pdf").exists() and not (yeni / "veri").exists()
+
+    (exe / "PDFindir.exe").write_bytes(b"exe")
+    (exe / "baska.txt").write_bytes(b"x")
+    (exe / "indirilenler" / "alt" / "c.pdf").write_bytes(b"c")
+    (exe / "veri" / "parca" / "p.part").write_bytes(b"p")
+    (ocr_ / "k.pdf").write_bytes(b"k")
+    dis, o = str(b / "dis" / "k.pdf"), str(ocr_ / "k.pdf")
+    (exe / "veri" / "ayarlar.json").write_text(json.dumps({"favoriler": [o]}), encoding="utf-8")
+    (exe / "veri" / "ekli.json").write_text(json.dumps({dis: 1, o: 2}), encoding="utf-8")
+    (exe / "veri" / "ocr.json").write_text(json.dumps({"yerine": {dis: {"kopya": o, "boyut": 1}}, "olmadi": []}), encoding="utf-8")
+    (yeni / "veri.tasiniyor").mkdir()  # yarım kalmış önceki deneme
+    ortak.eskiden_tasi(exe, ocr_, yeni)
+    assert (exe / "veri" / "ekli.json").exists()  # dosyalar taşınana dek eski kayıt durur
+    with open(exe / "indirilenler" / "a.pdf", "rb"):  # açık dosya taşınamaz, sonraki açılışa kalır
+        ortak.bekleyeni_tasi(yeni)
+    assert (exe / "indirilenler" / "a.pdf").exists() and (yeni / "veri" / "tasima.json").exists()
+    (yeni / "indirilenler" / "a.pdf").write_bytes(b"baska")  # aynı adda farklı dosya ezilmez
+    ortak.eskiden_tasi(exe, ocr_, yeni)
+    ortak.bekleyeni_tasi(yeni)
+    assert sorted(p.name for p in exe.iterdir()) == ["PDFindir.exe", "baska.txt"] and not ocr_.exists()
+    assert (yeni / "indirilenler" / "a (2).pdf").read_bytes() == b"a" and (yeni / "indirilenler" / "a.pdf").read_bytes() == b"baska"
+    assert (yeni / "indirilenler" / "alt" / "c.pdf").exists() and (yeni / "veri" / "parca" / "p.part").exists()
+    n = str(yeni / "OCR PDF'ler" / "k.pdf")
+    oku = lambda a: json.loads((yeni / "veri" / a).read_text(encoding="utf-8"))
+    assert oku("ekli.json") == {dis: 1, n: 2} and oku("ocr.json")["yerine"][dis]["kopya"] == n and oku("ayarlar.json")["favoriler"] == [n]
+    assert not (yeni / "veri" / "tasima.json").exists() and os.path.exists(n)
+
+
 def test_guncelleme():
     s = guncelleme.surum_sayisi
     assert s("v1.10.0") > s("1.9.9")
