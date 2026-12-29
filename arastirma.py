@@ -263,6 +263,11 @@ class Atiflar:
         self.pdfler[ad] = t
         json_yaz("kunyeler.json", self.pdfler)
 
+    def pdf_kopyala(self, eski, yeni):
+        if eski in self.pdfler and yeni not in self.pdfler:
+            self.pdfler[yeni] = dict(self.pdfler[eski])
+            json_yaz("kunyeler.json", self.pdfler)
+
     def pdf_tasi(self, eski, yeni):
         if eski != yeni and eski in self.pdfler:
             self.pdfler[yeni] = self.pdfler.pop(eski)
