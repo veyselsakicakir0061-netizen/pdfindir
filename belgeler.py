@@ -52,6 +52,71 @@ def ekliler():
     return _ekli
 
 
+# OCR'li kopya listede asıl dosyanın yerine geçer: {"yerine": {asıl: {"kopya", "boyut"}}, "olmadi": [ad]}
+_ocr = None
+_OCR_ADI = re.compile(r" \(OCR(?: \d+)?\)$")
+
+
+def ocr_kaydi():
+    global _ocr
+    if _ocr is None:
+        ilk = not (VERI / "ocr.json").exists()
+        _ocr = {"yerine": {}, "olmadi": [], **json_oku("ocr.json", {})}
+        if ilk:
+            _eski_kopyalari_esle()
+    return _ocr
+
+
+def _boyut(ad):
+    try:
+        return os.stat(os.path.join(INDIRILENLER, ad)).st_size
+    except OSError:
+        return None
+
+
+def ocr_kopyasi(ad):
+    """Dosyanın diskte duran OCR'li kopyası. Asıl dosya sonradan değiştiyse kopya geçersizdir."""
+    k = ocr_kaydi()["yerine"].get(ad)
+    if k and _boyut(k["kopya"]) is not None and _boyut(ad) in (None, k["boyut"]):
+        return k["kopya"]
+    return None
+
+
+def ocr_yerine_koy(ad, kopya):
+    """Listede asıl dosyanın yerine, aynı sırada OCR'li kopyası görünür."""
+    k = ocr_kaydi()
+    k["yerine"][ad] = {"kopya": kopya, "boyut": _boyut(ad)}
+    if ad in k["olmadi"]:
+        k["olmadi"].remove(ad)
+    json_yaz("ocr.json", k)
+    if os.path.isabs(kopya):
+        ekliler()[kopya] = ekliler().get(ad) or yol(ad).stat().st_mtime
+        json_yaz("ekli.json", dict(_ekli))
+
+
+def ocr_olmadi(ad):
+    k = ocr_kaydi()
+    if ad not in k["olmadi"]:
+        k["olmadi"].append(ad)
+        json_yaz("ocr.json", k)
+
+
+def _eski_kopyalari_esle():
+    """1.5.0'ın asıl dosyanın yanına koyduğu kopyaları bir kez eşler; fazla kopyalar listeden çıkar, diskte kalır."""
+    adlar = list(ekliler()) + sorted(p.name for p in INDIRILENLER.glob("*.pdf"))
+    for a in sorted(adlar, key=lambda x: (len(x), x)):
+        govde = a[:-4]
+        asil = _OCR_ADI.sub("", govde) + a[-4:]
+        if asil == a or asil not in adlar or _boyut(a) is None:
+            continue
+        if ocr_kopyasi(asil) is None:
+            ocr_yerine_koy(asil, a)
+        elif a in _ekli:
+            del _ekli[a]
+    json_yaz("ekli.json", dict(_ekli))
+    json_yaz("ocr.json", _ocr)
+
+
 def yol(ad):
     if ad in ekliler():
         if not os.path.isfile(ad):
@@ -67,18 +132,28 @@ def yol(ad):
 
 def listele(ayar):
     fav, cikti = set(ayar["favoriler"]), []
+    gizli, ocrli = set(), set()
+    for asil, k in list(ocr_kaydi()["yerine"].items()):
+        kopya = k["kopya"]
+        if ocr_kopyasi(asil) and (kopya in ekliler() or not os.path.isabs(kopya)):
+            gizli.add(asil)
+            ocrli.add(kopya)
+        elif _boyut(kopya) is None and _boyut(asil) is not None:
+            gizli.add(kopya)  # kopya silinmiş: asıl dosya geri gelir
     for d in INDIRILENLER.iterdir():
         u = uzanti(d.name)
-        if d.is_file() and u in BELGE:
+        if u in BELGE and d.name not in gizli and d.is_file():
             s = d.stat()
-            cikti.append({"ad": d.name, "uzanti": u, "boyut": s.st_size, "tarih": s.st_mtime, "favori": d.name in fav})
-    for tam, zaman in ekliler().items():
+            cikti.append({"ad": d.name, "uzanti": u, "boyut": s.st_size, "tarih": s.st_mtime, "favori": d.name in fav, "ocrli": d.name in ocrli})
+    for tam, zaman in list(ekliler().items()):
+        if tam in gizli:
+            continue
         try:
             boy, eksik = os.stat(tam).st_size, False
         except OSError:
             boy, eksik = 0, True
         cikti.append({"ad": tam, "uzanti": uzanti(tam), "boyut": boy, "tarih": zaman, "favori": tam in fav,
-                      "ekli": True, "eksik": eksik})
+                      "ekli": True, "eksik": eksik, "ocrli": tam in ocrli})
     return sorted(cikti, key=lambda x: -x["tarih"])
 
 
@@ -259,7 +334,7 @@ def kunye_bilgisi(ad, no):
         m = b.get_metadata_dict()
         etiket = (b.get_page_label(no) or "").strip() if 0 <= no < len(b) else ""
     baslik = " ".join(m.get("Title", "").split())
-    ham = yol(ad).name.rsplit(".", 1)[0]
+    ham = _OCR_ADI.sub("", yol(ad).name.rsplit(".", 1)[0])
     if len(baslik) < 4 or baslik.lower().startswith(("microsoft word", "untitled", "adsız")) \
             or uzanti(baslik) in BELGE | {"indd", "tex", "dvi", "qxd"}:
         baslik = " ".join(ham.replace("_", " ").split())
@@ -298,7 +373,8 @@ class _SHOP(ctypes.Structure):
 def sil(ayar, adlar):
     """İndirilenleri Geri Dönüşüm Kutusu'na taşır. Bilgisayardan eklenenlere dokunmaz, yalnızca listeden çıkarır."""
     disari = [a for a in adlar if a in ekliler()]
-    if disari:
+    if disari:  # OCR'li kopya, yerine geçtiği asıl dosyayla birlikte çıkar
+        disari += [a for a, k in ocr_kaydi()["yerine"].items() if k["kopya"] in disari and a in ekliler() and a not in disari]
         for a in disari:
             del _ekli[a]
         json_yaz("ekli.json", _ekli)
@@ -338,6 +414,9 @@ def yerinden_ekle(yollar):
                 and os.path.normcase(os.path.dirname(y)) != os.path.normcase(str(INDIRILENLER)):
             _ekli[y] = time.time()
             var.add(os.path.normcase(y))
+            kopya = ocr_kopyasi(y)
+            if kopya and os.path.isabs(kopya):  # daha önce OCR yapılmış
+                _ekli[kopya] = _ekli[y]
             n += 1
     if n:
         json_yaz("ekli.json", _ekli)

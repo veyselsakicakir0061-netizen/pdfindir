@@ -194,7 +194,10 @@ function modGiris() {
   $$('[data-dm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.dm === dMod));
   $('#dbul').hidden = !icinde; ['#dfav', '#sec'].forEach(s => $(s).hidden = icinde); $('[data-s]').parentElement.hidden = icinde;
 }
-const bosCiz = l => `<section class="kart"><h2>${T('Aranamayan PDF\'ler')}</h2><p class="soluk kucuk">${T('Bunlarda aranabilir metin yok; taranmış olabilirler. OCR, metin eklenmiş ayrı bir kopya oluşturur.')}</p><p class="kucuk" style="overflow-wrap:anywhere">${l.map(x => kac(adi(x))).join('<br>')}</p><button class="d ana mini" data-ocr="${kac(JSON.stringify(l))}">${T('Hepsine OCR uygula')}</button></section>`;
+function bosCiz(l) {
+  const olmadi = D.ocr?.olmadi || [], yap = l.filter(x => !olmadi.includes(x)), olmaz = l.filter(x => olmadi.includes(x)), ad = x => `<p class="kucuk" style="overflow-wrap:anywhere">${x.map(y => kac(adi(y))).join('<br>')}</p>`;
+  return `<section class="kart"><h2>${T('Aranamayan PDF\'ler')}</h2>${yap.length ? `<p class="soluk kucuk">${T('Bunlarda aranabilir metin yok. OCR yaparsanız listede yerlerine aranabilir olanları geçer. Yeni dosyalar Belgeler içindeki OCR PDF\'ler klasörüne konur, asıl dosyalar yerinde kalır.')}</p>${ad(yap)}<button class="d ana mini" data-ocr="${kac(JSON.stringify(yap))}">${T('Hepsine OCR uygula')}</button>` : ''}${olmaz.length ? `<p class="soluk kucuk">${T('OCR denendi, okunabilir yazı bulunamadı:')}</p>${ad(olmaz)}` : ''}</section>`;
+}
 document.addEventListener('click', e => { const b = e.target.closest('[data-ocr]'); if (b) mesgul(b, () => ocr(JSON.parse(b.dataset.ocr))); });
 async function ocr(l) { await api('ocr_baslat', l); await yenile(); }
 function ocrCiz() {
@@ -207,16 +210,19 @@ function ocrCiz() {
   }
   for (const s of o.sonuc) {
     if (s.hata) tost(`${adi(s.ad)}: ${T(s.hata)}`, { kotu: true, sure: 12000 });
-    else { tost(T('OCR bitti. Yeni kopya: %', adi(s.yeni)), { dugme: T('Aç'), is: () => dosyaAc(s.yeni) }); if (ekran === 'dosyalar') dosyaYukle(); }
+    else { tost(T('OCR bitti, listede artık aranabilir olanı var: %', adi(s.yeni)), { dugme: T('Aç'), is: () => dosyaAc(s.yeni) }); if (ic) { ic.bos = ic.bos.filter(x => x !== s.ad); icBak(ic, s.yeni); } if (ekran === 'dosyalar') dosyaYukle(); }
   }
+}
+async function icBak(a, ad) { // tek PDF'i açık aramaya katar
+  const r = await api('sayfalarda_ara', a.metin, ad); if (ic !== a || a.sonuc.some(s => s.ad === ad)) return;
+  if (!r) a.bos.push(ad); else if (r.some(k => k.sayfalar.length)) a.sonuc.push({ ad, kelimeler: r, tam: r.filter(k => k.sayfalar.length).length, adet: r.reduce((t, k) => t + k.sayfalar.reduce((x, s) => x + s[1], 0), 0) });
+  if (ekran === 'dosyalar') dosyaCiz();
 }
 async function icBaslat() {
   if (icAra.replace(/[\s,]/g, '').length < 2) return tost(T('En az iki harf yazın.'), { kotu: true });
-  const a = ic = { sonuc: [], bos: [], bakilan: 0, acik: new Set() }, metin = icAra, l = (await api('dosyalar')).filter(d => d.uzanti === 'pdf'); a.toplam = l.length; dosyaCiz();
+  const a = ic = { sonuc: [], bos: [], bakilan: 0, acik: new Set(), metin: icAra }, l = (await api('dosyalar')).filter(d => d.uzanti === 'pdf'); a.toplam = l.length; dosyaCiz();
   for (const d of l) {
-    const r = await api('sayfalarda_ara', metin, d.ad); if (ic !== a) return;
-    a.bakilan++; if (!r) a.bos.push(d.ad); else if (r.some(k => k.sayfalar.length)) a.sonuc.push({ ad: d.ad, kelimeler: r, tam: r.filter(k => k.sayfalar.length).length, adet: r.reduce((t, k) => t + k.sayfalar.reduce((x, s) => x + s[1], 0), 0) });
-    if (ekran === 'dosyalar') dosyaCiz();
+    a.bakilan++; await icBak(a, d.ad); if (ic !== a) return;
   }
   a.bitti = true; if (ekran === 'dosyalar') dosyaCiz();
 }
@@ -244,7 +250,7 @@ function dosyaCiz() {
   $('#dsay').textContent = `${T('% dosya', tur.length)} · ${boyut(tur.reduce((a, d) => a + d.boyut, 0))}`;
   if (dMod === 'ic') return icCiz();
   $('#izgara').className = '';
-  $('#izgara').innerHTML = l.map(d => `<div class="kitap ${secim?.has(d.ad) ? 'secili' : ''}" data-ad="${kac(d.ad)}"><button class="kapak" data-is="ac" data-ad="${kac(d.ad)}" aria-label="${kac(adi(d.ad))}"><span class="yer">${kac(d.uzanti.toUpperCase())}</span></button>${secim ? `<input type="checkbox" class="isaret" tabindex="-1" ${secim.has(d.ad) ? 'checked' : ''}>` : `<button class="sim cok" data-is="menu" aria-label="${T('Seçenekler')}">${ik('nokta')}</button><button class="sim fav ${d.favori ? 'var' : ''}" data-is="fav" aria-label="${T('Favori')}" aria-pressed="${d.favori}">${ik('yildiz')}</button>`}<div class="ad" title="${kac(d.ad)}">${kac(adi(d.ad).replace(/\.\w+$/, ''))}</div><div class="soluk kucuk">${d.eksik ? `<span class="hata">${T('Yerinde bulunamadı')}</span>` : `${boyut(d.boyut)} · ${d.ekli ? T('Bilgisayardan') : tarih(d.tarih)}`}</div></div>`).join('')
+  $('#izgara').innerHTML = l.map(d => `<div class="kitap ${secim?.has(d.ad) ? 'secili' : ''}" data-ad="${kac(d.ad)}"><button class="kapak" data-is="ac" data-ad="${kac(d.ad)}" aria-label="${kac(adi(d.ad))}"><span class="yer">${kac(d.uzanti.toUpperCase())}</span></button>${secim ? `<input type="checkbox" class="isaret" tabindex="-1" ${secim.has(d.ad) ? 'checked' : ''}>` : `<button class="sim cok" data-is="menu" aria-label="${T('Seçenekler')}">${ik('nokta')}</button><button class="sim fav ${d.favori ? 'var' : ''}" data-is="fav" aria-label="${T('Favori')}" aria-pressed="${d.favori}">${ik('yildiz')}</button>`}<div class="ad" title="${kac(d.ad)}">${kac(adi(d.ad).replace(/\.\w+$/, ''))}</div><div class="soluk kucuk">${d.eksik ? `<span class="hata">${T('Yerinde bulunamadı')}</span>` : `${boyut(d.boyut)} · ${d.ocrli ? 'OCR' : d.ekli ? T('Bilgisayardan') : tarih(d.tarih)}`}</div></div>`).join('')
     || `<div class="bos" style="grid-column:1/-1">${ZEMIN}<p>${T(tur.length ? 'Aramaya uyan dosya yok.' : 'Bu listede henüz dosya yok.')}</p></div>`;
   $$('.kapak', $('#izgara')).forEach(e => e.dataset.ad.toLowerCase().endsWith('.pdf') && gozcu.observe(e));
   const t = $('#toplu'); t.hidden = !secim?.size;
@@ -259,7 +265,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('contextmenu', e => { const k = e.target.closest('.kitap'); if (k && !secim) { e.preventDefault(); dosyaMenu(k.dataset.ad, { left: e.clientX, bottom: e.clientY }); } });
 function dosyaMenu(ad, r) {
   const e = Dosyalar.find(x => x.ad === ad) || {}; $('.acilir')?.remove(); const pdf = /\.pdf$/i.test(ad), m = document.createElement('div'); m.className = 'acilir';
-  const l = e.eksik ? [['Listeden kaldır', () => sil([ad])]] : [['Aç', () => dosyaAc(ad)], pdf && ['Varsayılan programda aç', () => api('dosya_ac', ad)], ['Paylaş', () => paylas([ad])], ['Yazdır', () => yazdir(ad)], !e.ekli && ['Adını değiştir', () => adlandir(ad)], pdf && ['Aranabilir yap (OCR)', () => ocr([ad])], ['Dosya bilgisi', () => bilgi(ad)], [e.ekli ? 'Listeden kaldır' : 'Sil', () => sil([ad])]].filter(Boolean);
+  const l = e.eksik ? [['Listeden kaldır', () => sil([ad])]] : [['Aç', () => dosyaAc(ad)], pdf && ['Varsayılan programda aç', () => api('dosya_ac', ad)], ['Paylaş', () => paylas([ad])], ['Yazdır', () => yazdir(ad)], !e.ekli && ['Adını değiştir', () => adlandir(ad)], pdf && !e.ocrli && ['Aranabilir yap (OCR)', () => ocr([ad])], ['Dosya bilgisi', () => bilgi(ad)], [e.ekli ? 'Listeden kaldır' : 'Sil', () => sil([ad])]].filter(Boolean);
   l.forEach(([a, f]) => { const b = document.createElement('button'); b.textContent = T(a); b.onclick = () => { m.remove(); f(); }; m.append(b); });
   document.body.append(m); m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + 'px';
   m.firstChild.focus(); setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true })); m.onkeydown = e => { if (e.key === 'Escape') m.remove(); };

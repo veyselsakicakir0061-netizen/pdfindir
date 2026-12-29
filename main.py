@@ -63,13 +63,14 @@ class Api:
 
     @guvenli
     def durum(self):
+        import belgeler
         u = self._u
         gelen, u.gelen = u.gelen, ""
         pano, u.pano = u.pano, ""
         return {"liste": u.ind.durumlar(), "gun": u.gun.durum, "site": {**u.site.d, "bulunan": len(u.site.d["bulunan"])},
                 "gelen": gelen, "pano": pano, "dns_acik": u.ayar["dns_acik"], "dns": u.ayar["dns"], "engellenen": u.ayar["engellenen"],
                 "sistem_dns": u.ayar["sistem_dns_yedek"] is not None,
-                "ocr": {**u.ocr.d, "sonuc": u.ocr.sonuclari_al()}}
+                "ocr": {**u.ocr.d, "sonuc": u.ocr.sonuclari_al(), "olmadi": belgeler.ocr_kaydi()["olmadi"]}}
 
     @guvenli
     def mini_durum(self):
@@ -376,12 +377,18 @@ class Uygulama:
         self.gun = Guncelleyici(self.ayar)
         self.site = SiteArama()
         self.atif = Atiflar()
-        self.ocr = Ocr()
+        self.ocr = Ocr(self.ocr_bitti)
         self.gelen, self.pano = ilk_link, ""
         self._kendi_metni = ""
         self.pencere = self.kucuk = self.tepsi = None
         self._cikiyor = False
         eskiyi_sil()
+
+    def ocr_bitti(self, asil, kopya):
+        """Favori işareti ve yazılmış künye OCR'li kopyaya geçer."""
+        if asil in self.ayar["favoriler"]:
+            self.ayar["favoriler"] = [kopya if x == asil else x for x in self.ayar["favoriler"] if x != kopya]
+        self.atif.pdf_kopyala(asil, kopya)
 
     def dinle(self, sunucu):
         while True:

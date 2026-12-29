@@ -337,10 +337,46 @@ def test_ocr():
         y = ocr.isle("tarama.pdf", "tr", lambda *a: None, lambda: False)
     finally:
         ocr.kelimeler = onceki
-    assert y == "tarama (OCR).pdf" and (ortak.INDIRILENLER / "tarama.pdf").read_bytes() == asil
+    assert Path(y).parent.name == "OCR PDF'ler" and Path(y).name == "tarama.pdf" and (ortak.INDIRILENLER / "tarama.pdf").read_bytes() == asil
     assert " ".join(belgeler.metinler(y)[0].split()) == "Tarihî Trabzon şehrinde çalışma", belgeler.metinler(y)
     assert belgeler.sayfalarda_ara("trabzon şehrinde", y)[0]["sayfalar"] == [[1, 1]]
     assert belgeler.sayfa("tarama.pdf", 0, 600)["resim"] == belgeler.sayfa(y, 0, 600)["resim"]  # görünüm değişmez
+    ayar = {"favoriler": []}
+    gorunen = lambda: [x["ad"] for x in belgeler.listele(ayar)]
+    assert y in gorunen() and "tarama.pdf" not in gorunen()  # OCR'li olan asıl dosyanın yerine geçti
+    assert ocr.isle("tarama.pdf", "tr", lambda *a: None, lambda: False) == y  # ikinci kopya oluşmaz
+    assert len(list(Path(y).parent.iterdir())) == 1
+    os.rename(y, y + ".x")
+    assert "tarama.pdf" in gorunen() and y not in gorunen()  # kopya silinirse asıl dosya geri gelir
+    os.rename(y + ".x", y)
+
+    # metni olan PDF'e OCR yapılmaz
+    from pypdfium2 import PdfDocument
+    d = PdfDocument(y)
+    d.del_page(1) if hasattr(d, "del_page") else d.__delitem__(1)
+    d.save(str(ortak.INDIRILENLER / "metinli.pdf"))
+    d.close()
+    try:
+        ocr.isle("metinli.pdf", "tr", lambda *a: None, lambda: False)
+        raise AssertionError("metni olan PDF'e OCR yapıldı")
+    except ortak.Hata as e:
+        assert "zaten" in str(e)
+
+    # 1.5.0'dan kalan kopyalar: biri asıl dosyanın yerine geçer, fazlası listeden çıkar, diskte kalır
+    dis = ortak.KOK / "dis"
+    dis.mkdir()
+    for a in ("k.pdf", "k (OCR).pdf", "k (OCR 2).pdf"):
+        (dis / a).write_bytes(asil)
+    belgeler.yerinden_ekle([str(p) for p in dis.iterdir()])
+    kayit, belgeler._ocr = belgeler._ocr, None
+    (ortak.VERI / "ocr.json").unlink()
+    g = gorunen()
+    assert str(dis / "k (OCR).pdf") in g and str(dis / "k.pdf") not in g and str(dis / "k (OCR 2).pdf") not in g, g
+    assert len(list(dis.iterdir())) == 3
+    belgeler.sil(ayar, [str(dis / "k (OCR).pdf")])
+    assert not [a for a in belgeler.ekliler() if a.startswith(str(dis))] and len(list(dis.iterdir())) == 3
+    belgeler.yerinden_ekle([str(dis / "k.pdf")])
+    assert str(dis / "k (OCR).pdf") in gorunen() and str(dis / "k.pdf") not in gorunen()
 
 
 def test_guncelleme():

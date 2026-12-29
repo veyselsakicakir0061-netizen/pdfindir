@@ -1,7 +1,7 @@
 """Taranmış PDF'lere aranabilir metin ekler (OCR).
 
 Tanımayı Windows'un kendi motoru yapar, belge bilgisayardan çıkmaz. Asıl dosyaya dokunulmaz;
-tanınan metin görünmez yazı olarak "... (OCR).pdf" adlı ayrı bir kopyaya konur.
+tanınan metin görünmez yazı olarak Belgeler\\OCR PDF'ler klasöründeki bir kopyaya konur.
 """
 import asyncio
 import ctypes
@@ -19,7 +19,7 @@ import pypdfium2.raw as c
 from PIL import Image
 
 import belgeler
-from ortak import INDIRILENLER, VERI, Hata, istisna_yaz
+from ortak import DONMUS, KOK, VERI, Hata, istisna_yaz
 
 SAGDAN = ("ar", "fa", "ur", "he", "ps", "ug", "sd", "yi")
 EN_BUYUK = 5000
@@ -184,23 +184,36 @@ def _metinli(sayfa):
 def isle(ad, dil, ilerle, iptal):
     """Kopyayı üretir, yolunu döndürür."""
     kaynak = belgeler.yol(ad)
+    hazir = belgeler.ocr_kopyasi(ad)
+    if hazir:  # aynı dosya için ikinci kopya oluşturulmaz
+        belgeler.ocr_yerine_koy(ad, hazir)
+        return hazir
+    hedef = klasor()
     with belgeler._pdf:
         pdf = belgeler._ac(kaynak)
         toplam = len(pdf)
         tip = None
     gecici = VERI / "ocr.tmp"
-    eklenen = metinli = 0
+    eklenen = 0
     try:
+        dolu = []
+        for i in range(toplam):
+            if iptal():
+                raise _Iptal
+            with belgeler._pdf:
+                s = pdf[i]
+                dolu.append(_metinli(s))
+                s.close()
+        if sum(dolu) >= toplam * 0.8:  # kalanı kapak, resim ya da boş sayfadır
+            raise Hata("Bu PDF'de zaten aranabilir metin var.")
         for i in range(toplam):
             if iptal():
                 raise _Iptal
             ilerle(i, toplam)
+            if dolu[i]:
+                continue
             with belgeler._pdf:
                 s = pdf[i]
-                if _metinli(s):
-                    metinli += 1
-                    s.close()
-                    continue
                 olcek = min(300 / 72, EN_BUYUK / max(s.get_width(), s.get_height(), 1))
                 im = s.render(scale=olcek).to_pil().convert("RGB")
             liste, yon = kelimeler(im, dil) if min(im.size) >= 40 else ([], 0)
@@ -214,9 +227,8 @@ def isle(ad, dil, ilerle, iptal):
                     eklenen += len(liste)
                 s.close()
         ilerle(toplam, toplam)
-        if metinli and not eklenen:
-            raise Hata("Bu PDF'de zaten aranabilir metin var.")
         if not eklenen:
+            belgeler.ocr_olmadi(ad)
             raise Hata("Bu PDF'de tanınabilecek yazı bulunamadı.")
         with belgeler._pdf:
             pdf.save(str(gecici))
@@ -226,7 +238,7 @@ def isle(ad, dil, ilerle, iptal):
                     raise Hata("OCR kopyası oluşturulamadı.")
             finally:
                 d.close()
-        return _yerlestir(kaynak, gecici)
+        return _yerlestir(ad, kaynak, gecici, hedef)
     finally:
         with belgeler._pdf:
             if tip:
@@ -235,30 +247,45 @@ def isle(ad, dil, ilerle, iptal):
         gecici.unlink(missing_ok=True)
 
 
-def _yerlestir(kaynak, gecici):
-    """Asıl dosyanın yanına koyar; orası yazmaya kapalıysa indirilenler klasörüne."""
-    for klasor in (kaynak.parent, INDIRILENLER):
-        n, hedef = 2, klasor / (kaynak.stem + " (OCR).pdf")
-        while hedef.exists():
-            hedef = klasor / f"{kaynak.stem} (OCR {n}).pdf"
-            n += 1
+def klasor():
+    """Belgeler\\OCR PDF'ler; yazılabildiği baştan denenir."""
+    if DONMUS:
+        t = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, t) or not t.value:  # 5: Belgeler
+            raise Hata("Belgeler klasörüne yazılamadı. Boş alanı ve klasör iznini denetleyin.")
+        k = Path(t.value) / "OCR PDF'ler"
+    else:
+        k = KOK / "Belgeler" / "OCR PDF'ler"
+    try:
+        k.mkdir(parents=True, exist_ok=True)
+        deneme = k / "~pdfindir.tmp"
+        deneme.write_bytes(b"x")
+        deneme.unlink()
+    except OSError as e:
+        raise Hata("Belgeler klasörüne yazılamadı. Boş alanı ve klasör iznini denetleyin.") from e
+    return k
+
+
+def _yerlestir(ad, kaynak, gecici, k):
+    n, hedef = 2, k / kaynak.name
+    while hedef.exists():
+        hedef = k / f"{kaynak.stem} ({n}).pdf"
+        n += 1
+    try:
+        shutil.copyfile(gecici, hedef)
+    except OSError as e:
         try:
-            shutil.copyfile(gecici, hedef)
+            hedef.unlink(missing_ok=True)
         except OSError:
-            try:
-                hedef.unlink(missing_ok=True)
-            except OSError:
-                pass
-            continue
-        if klasor != INDIRILENLER:
-            belgeler.yerinden_ekle([str(hedef)])
-            return str(hedef)
-        return hedef.name
-    raise Hata("Dosya diske yazılamadı. Boş alanı ve klasör iznini denetleyin.")
+            pass
+        raise Hata("Belgeler klasörüne yazılamadı. Boş alanı ve klasör iznini denetleyin.") from e
+    belgeler.ocr_yerine_koy(ad, str(hedef))
+    return str(hedef)
 
 
 class Ocr:
-    def __init__(self):
+    def __init__(self, bitince=lambda asil, kopya: None):
+        self._bitince = bitince
         self._k = threading.Lock()
         self._sira = deque()
         self._dur = False
@@ -302,6 +329,7 @@ class Ocr:
             s = {"ad": ad, "yeni": "", "hata": ""}
             try:
                 s["yeni"] = isle(ad, dil, lambda i, n: self.d.update(sayfa=i, toplam=n), lambda: self._dur)
+                self._bitince(ad, s["yeni"])
             except _Iptal:
                 continue
             except Hata as e:
