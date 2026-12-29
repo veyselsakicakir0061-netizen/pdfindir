@@ -1,0 +1,256 @@
+"""İndirilenler klasörü: listeleme, kapak, metin, arama, dosya işlemleri."""
+import base64
+import ctypes
+import hashlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+import unicodedata
+from ctypes import wintypes
+from pathlib import Path
+
+import pypdfium2 as pdfium
+
+from linkler import BELGE, temiz_ad, uzanti
+from ortak import INDIRILENLER, VERI, Hata, hata_yaz
+
+METIN = VERI / "metin"
+_pdf = threading.RLock()  # pdfium aynı anda tek iş parçacığı ister
+
+
+def _tablo():
+    t = {}
+    for n in list(range(0x21, 0x250)) + list(range(0x1E00, 0x1F00)):
+        c = unicodedata.normalize("NFKD", chr(n))[0].lower()
+        t[n] = c if len(c) == 1 else chr(n)
+    t[ord("ı")] = t[ord("İ")] = "i"
+    for a, b in (("’", "'"), ("‘", "'"), ("ʿ", "'"), ("ʾ", "'"), ("\n", " "), ("\r", " "), ("\t", " "), ("\u00a0", " ")):
+        t[ord(a)] = b
+    return t
+
+
+_T = _tablo()
+
+
+def katla(s):
+    """Uzunluğu değiştirmeden küçük harfe ve aksansız biçime çevirir (İ/ı, â/î/û dahil)."""
+    return s.translate(_T)
+
+
+def yol(ad):
+    if not ad or ad != os.path.basename(ad) or ad in (".", ".."):
+        raise Hata("Geçersiz dosya adı.")
+    p = INDIRILENLER / ad
+    if not p.is_file():
+        raise Hata("Dosya bulunamadı.")
+    return p
+
+
+def listele(ayar):
+    fav, cikti = set(ayar["favoriler"]), []
+    for d in INDIRILENLER.iterdir():
+        u = uzanti(d.name)
+        if d.is_file() and u in BELGE:
+            s = d.stat()
+            cikti.append({"ad": d.name, "uzanti": u, "boyut": s.st_size, "tarih": s.st_mtime, "favori": d.name in fav})
+    return sorted(cikti, key=lambda x: -x["tarih"])
+
+
+def _ac(p):
+    try:
+        return pdfium.PdfDocument(p.read_bytes())  # dosyayı kilitlememek için bellekten açılır
+    except pdfium.PdfiumError as e:
+        raise Hata("PDF açılamadı; dosya bozuk ya da parolalı olabilir.") from e
+
+
+class _Acik:
+    """Okuyucu için son açılan belgeyi elde tutar."""
+    anahtar = belge = None
+
+
+def _belge(ad):
+    p = yol(ad)
+    s = p.stat()
+    a = (ad, s.st_size, s.st_mtime_ns)
+    if _Acik.anahtar != a:
+        if _Acik.belge:
+            _Acik.belge.close()
+        _Acik.belge, _Acik.anahtar = None, None
+        _Acik.belge = _ac(p)
+        _Acik.anahtar = a
+    return _Acik.belge
+
+
+def _jpeg(sayfa, en, kalite=82):
+    olcek = min(en / max(sayfa.get_width(), 1), 6)
+    resim = sayfa.render(scale=olcek).to_pil().convert("RGB")
+    b = io.BytesIO()
+    resim.save(b, "JPEG", quality=kalite)
+    return "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
+
+
+_kapaklar = {}
+
+
+def kapak(ad):
+    p = yol(ad)
+    s = p.stat()
+    a = (ad, s.st_size, s.st_mtime_ns)
+    if a not in _kapaklar:
+        with _pdf:
+            b = _ac(p)
+            try:
+                _kapaklar[a] = _jpeg(b[0], 300, 78) if len(b) else ""
+            finally:
+                b.close()
+        if len(_kapaklar) > 400:
+            _kapaklar.pop(next(iter(_kapaklar)))
+    return _kapaklar[a]
+
+
+def sayfa(ad, no, en=1100):
+    with _pdf:
+        b = _belge(ad)
+        if not 0 <= no < len(b):
+            raise Hata("Bu sayfa yok.")
+        return {"resim": _jpeg(b[no], max(400, min(int(en), 2600)), 88), "toplam": len(b)}
+
+
+def metinler(ad):
+    """Sayfa sayfa metin; bir kez çıkarılır, sonra diskten okunur."""
+    p = yol(ad)
+    s = p.stat()
+    METIN.mkdir(exist_ok=True)
+    dosya = METIN / (hashlib.sha1(f"{ad}|{s.st_size}|{s.st_mtime_ns}".encode()).hexdigest() + ".json")
+    try:
+        return json.loads(dosya.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    cikti = []
+    with _pdf:
+        b = _ac(p)
+        try:
+            for i in range(len(b)):
+                t = b[i].get_textpage()
+                # pdfium satır sonu tiresini U+FFFE ile işaretler
+                cikti.append(t.get_text_bounded().replace("\ufffe\r\n", "").replace("\ufffe", "").replace("\r\n", "\n"))
+                t.close()
+        finally:
+            b.close()
+    dosya.write_text(json.dumps(cikti, ensure_ascii=False), encoding="utf-8")
+    return cikti
+
+
+def ara(kelime, adlar):
+    k = " ".join(katla(kelime).split())
+    if len(k) < 2:
+        raise Hata("En az iki harf yazın.")
+    sonuc, atlanan = [], []
+    for ad in adlar:
+        try:
+            m = metinler(ad)
+        except Hata:
+            atlanan.append(ad)
+            continue
+        if not any(x.strip() for x in m):
+            atlanan.append(ad)
+            continue
+        for i, ham in enumerate(m):
+            t = " ".join(ham.split())
+            f, bas = katla(t), 0
+            for _ in range(5):  # sayfa başına en çok 5 alıntı
+                n = f.find(k, bas)
+                if n < 0:
+                    break
+                a, z = max(0, n - 70), min(len(t), n + len(k) + 90)
+                sonuc.append({"ad": ad, "sayfa": i + 1, "on": ("…" if a else "") + t[a:n], "es": t[n:n + len(k)],
+                              "son": t[n + len(k):z] + ("…" if z < len(t) else "")})
+                bas = n + len(k)
+            if len(sonuc) >= 500:
+                return {"sonuc": sonuc, "atlanan": atlanan, "kesildi": True}
+    return {"sonuc": sonuc, "atlanan": atlanan, "kesildi": False}
+
+
+def bilgi(ad):
+    p = yol(ad)
+    s = p.stat()
+    b = {"ad": ad, "boyut": s.st_size, "tarih": s.st_mtime, "yol": str(p), "sayfa": None, "baslik": "", "yazar": ""}
+    if uzanti(ad) == "pdf":
+        with _pdf:
+            d = _ac(p)
+            try:
+                m = d.get_metadata_dict()
+                b.update(sayfa=len(d), baslik=m.get("Title", ""), yazar=m.get("Author", ""))
+            finally:
+                d.close()
+    return b
+
+
+def adlandir(ayar, ad, yeni):
+    p = yol(ad)
+    u = uzanti(ad)
+    yeni = temiz_ad(yeni)
+    if uzanti(yeni) != u:
+        yeni += "." + u
+    if yeni == ad:
+        return ad
+    if len(yeni) <= len(u) + 1:
+        raise Hata("Geçersiz dosya adı.")
+    hedef = INDIRILENLER / yeni
+    if hedef.exists() and yeni.lower() != ad.lower():
+        raise Hata("Bu adda bir dosya zaten var.")
+    try:
+        os.rename(p, hedef)
+    except OSError as e:
+        raise Hata("Dosya başka bir programda açık olabilir.") from e
+    if ad in ayar["favoriler"]:
+        ayar["favoriler"] = [yeni if x == ad else x for x in ayar["favoriler"]]
+    return yeni
+
+
+class _SHOP(ctypes.Structure):
+    _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", ctypes.c_void_p), ("pTo", ctypes.c_void_p),
+                ("fFlags", ctypes.c_uint16), ("iptal", wintypes.BOOL), ("esleme", ctypes.c_void_p), ("baslik", wintypes.LPCWSTR)]
+
+
+def sil(ayar, adlar):
+    """Geri Dönüşüm Kutusu'na taşır."""
+    tampon = ctypes.create_unicode_buffer("\0".join(str(yol(a)) for a in adlar) + "\0\0")
+    # FOF_ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI
+    op = _SHOP(None, 3, ctypes.cast(tampon, ctypes.c_void_p), None, 0x40 | 0x10 | 0x4 | 0x400, False, None, None)
+    kod = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    kalan = [a for a in adlar if (INDIRILENLER / a).exists()]
+    ayar["favoriler"] = [f for f in ayar["favoriler"] if f not in adlar or f in kalan]
+    if kalan:
+        hata_yaz(f"Silme kodu {kod}")
+        raise Hata("Bazı dosyalar silinemedi; başka bir programda açık olabilir.")
+
+
+def panoya_kopyala(adlar):
+    """Dosyaları panoya koyar: WhatsApp, e-posta veya klasöre Ctrl+V ile yapıştırılır."""
+    yollar = ",".join("'" + str(yol(a)).replace("'", "''").replace("’", "’’").replace("‘", "‘‘") + "'" for a in adlar)
+    kod = base64.b64encode(f"Set-Clipboard -LiteralPath {yollar}".encode("utf-16-le")).decode()
+    if len(kod) > 30000:
+        raise Hata("Bir seferde daha az dosya seçin.")
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Sta", "-EncodedCommand", kod],
+                       capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+    if r.returncode:
+        raise Hata("Dosyalar panoya kopyalanamadı.")
+
+
+def iceri_al(yollar):
+    from indirici import bos_ad
+    n = 0
+    for y in yollar or []:
+        y = Path(y)
+        ad = temiz_ad(y.name)
+        if uzanti(ad) in BELGE and y.is_file() and y.parent != INDIRILENLER:
+            hedef = INDIRILENLER / bos_ad(ad)
+            shutil.copyfile(y, hedef)
+            os.utime(hedef, (time.time(), time.time()))
+            n += 1
+    return n

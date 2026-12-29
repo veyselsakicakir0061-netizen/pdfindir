@@ -1,0 +1,277 @@
+"""İnternetsiz motor testleri: python testler/test_motor.py"""
+import http.server
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+KOK = tempfile.mkdtemp(prefix="pdfindir-test-")
+os.environ["PDFINDIR_KOK"] = KOK
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.stdout.reconfigure(encoding="utf-8")
+
+import ag  # noqa: E402
+import arastirma  # noqa: E402
+import belgeler  # noqa: E402
+import guncelleme  # noqa: E402
+import linkler  # noqa: E402
+import ortak  # noqa: E402
+import tarama  # noqa: E402
+from indirici import Indirici  # noqa: E402
+
+ortak.klasorleri_kur()
+
+
+def pdf_yap(metin, dolgu=0):
+    ic = f"BT /F1 24 Tf 72 700 Td ({metin}) Tj ET".encode()
+    n = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+         b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+         b"<</Length %d>>stream\n%s\nendstream" % (len(ic), ic), b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+         b"<</Length %d>>stream\n%s\nendstream" % (dolgu, os.urandom(dolgu))]
+    b, yer = b"%PDF-1.4\n", []
+    for i, x in enumerate(n, 1):
+        yer.append(len(b))
+        b += b"%d 0 obj%s endobj\n" % (i, x)
+    x = len(b)
+    b += b"xref\n0 7\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % y for y in yer)
+    return b + b"trailer<</Size 7/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % x
+
+
+BUYUK, KUCUK = pdf_yap("Buyuk dosya", 3_000_000), pdf_yap("Tasavvuf hakkinda bir metin")
+sayac, araliklar = {}, []
+
+
+class S(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a): pass
+
+    def yolla(self, kod, veri, tur="application/pdf", **b):
+        self.send_response(kod)
+        self.send_header("Content-Type", tur)
+        self.send_header("Content-Length", str(len(veri)))
+        for k, v in b.items():
+            self.send_header(k.replace("_", "-"), v)
+        self.end_headers()
+        self.wfile.write(veri)
+
+    def do_GET(self):
+        y = self.path
+        n = sayac[y] = sayac.get(y, 0) + 1
+        if y == "/kopan.pdf":  # her istekte 1 MB gönderip bağlantıyı koparır
+            m = re.match(r"bytes=(\d+)-", self.headers.get("Range", ""))
+            a = int(m[1]) if m else 0
+            araliklar.append(a)
+            self.send_response(206 if m else 200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("ETag", '"abc"')
+            self.send_header("Content-Length", str(len(BUYUK) - a))
+            if m:
+                self.send_header("Content-Range", f"bytes {a}-{len(BUYUK) - 1}/{len(BUYUK)}")
+            self.end_headers()
+            self.wfile.write(BUYUK[a:a + 1_200_000])
+            self.close_connection = True
+        elif y == "/yavas.pdf":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Length", str(len(BUYUK)))
+            self.end_headers()
+            try:
+                for i in range(0, len(BUYUK), 60000):
+                    self.wfile.write(BUYUK[i:i + 60000])
+                    time.sleep(0.05)
+            except OSError:
+                pass
+        elif y == "/mesgul.pdf":
+            self.yolla(503, b"x", Retry_After="1") if n == 1 else self.yolla(200, KUCUK)
+        elif y == "/adli":
+            self.yolla(200, KUCUK, "application/octet-stream", Content_Disposition="attachment; filename*=UTF-8''%C5%9Feyh%20risalesi.pdf")
+        elif y == "/ic.pdf":
+            self.yolla(200, KUCUK)
+        elif y == "/robots.txt":
+            self.yolla(200, b"User-agent: *\nDisallow: /yasak", "text/plain")
+        elif y in ("/", "/alt", "/yasak"):
+            h = {"/": '<a href="/alt">alt</a><a href="/yasak">y</a><a href="/ic.pdf">Tasavvuf <b>kitabı</b></a>',
+                 "/alt": '<a href="baska.pdf?x=1">Fıkıh</a><a href="/">ana</a>', "/yasak": '<a href="/gizli.pdf">g</a>'}[y]
+            self.yolla(200, ("<!doctype html><html>" + h).encode(), "text/html; charset=utf-8")
+        else:
+            self.yolla(404, b"yok", "text/plain")
+
+
+sunucu = http.server.ThreadingHTTPServer(("127.0.0.1", 0), S)
+sunucu.daemon_threads = True
+sunucu.handle_error = lambda *a: None  # bilerek koparılan bağlantılar
+threading.Thread(target=sunucu.serve_forever, daemon=True).start()
+U = f"http://127.0.0.1:{sunucu.server_port}"
+
+
+def bekle(f, sure=25):
+    son = time.time() + sure
+    while time.time() < son:
+        if f():
+            return
+        time.sleep(0.05)
+    raise AssertionError("zaman aşımı")
+
+
+def test_linkler():
+    c = lambda u: linkler.cevir(u)[0]
+    assert "id=ABC_1" in c("https://drive.google.com/file/d/ABC_1/view?usp=sharing")
+    assert "id=XY" in c("https://drive.google.com/open?id=XY")
+    assert c("https://docs.google.com/document/d/AA/edit") == "https://docs.google.com/document/d/AA/export?format=pdf"
+    assert c("https://docs.google.com/presentation/d/AA/edit#s") == "https://docs.google.com/presentation/d/AA/export/pdf"
+    assert c("https://www.dropbox.com/s/a/b.pdf?rlkey=1&dl=0") == "https://www.dropbox.com/s/a/b.pdf?rlkey=1&dl=1"
+    assert c("https://github.com/a/b/blob/main/c d.pdf").endswith("/a/b/raw/main/c d.pdf")
+    assert c("https://arxiv.org/abs/1706.03762v2") == "https://arxiv.org/pdf/1706.03762v2"
+    assert linkler.linkleri_ayikla("bak: https://a.com/x_(1).pdf, ve http://b.com/y.pdf") == ["https://a.com/x_(1).pdf", "http://b.com/y.pdf"]
+    assert linkler.baslik_adi('attachment; filename="a/b.pdf"') == "a b.pdf"
+    assert linkler.temiz_ad("CON.pdf") == "_CON.pdf"
+
+
+def test_indirme():
+    i = Indirici(ortak.Ayarlar())
+    al = lambda k: next(r for r in i.liste if r["id"] == k)
+    ind = ortak.INDIRILENLER
+    k = i.ekle(U + "/kopan.pdf")["id"]
+    m = i.ekle(U + "/mesgul.pdf")["id"]
+    bekle(lambda: al(k)["durum"] == al(m)["durum"] == "bitti", 40)
+    assert (ind / "kopan.pdf").read_bytes() == BUYUK
+    assert araliklar[0] == 0 and araliklar[1] > 0 and len(araliklar) >= 3, araliklar
+    assert "ayni" in i.ekle(U + "/kopan.pdf")
+
+    a = i.ekle(U + "/adli")["id"]
+    y = i.ekle(U + "/yok.pdf")["id"]
+    s = i.ekle(U + "/alt")["id"]
+    bekle(lambda: al(a)["durum"] == "bitti" and al(y)["durum"] == al(s)["durum"] == "hata")
+    assert al(a)["dosya"] == "şeyh risalesi.pdf" and al(y)["kod"] == "silinmis" and al(s)["kod"] == "sayfa"
+    bekle(lambda: al(a)["ayni"] == "mesgul.pdf")
+
+    w = i.ekle(U + "/yavas.pdf")["id"]
+    bekle(lambda: al(w)["inen"] > 200_000)
+    i.duraklat(w)
+    time.sleep(0.5)
+    n = al(w)["inen"]
+    time.sleep(0.4)
+    assert al(w)["durum"] == "duraklatildi" and al(w)["inen"] == n
+    i.devam(w)
+    bekle(lambda: al(w)["durum"] == "indiriliyor" and al(w)["inen"] > 100_000)
+    i.kaldir(w)
+    bekle(lambda: w not in i._aktif)
+    assert not (ind / "yavas.pdf").exists() and not (ortak.VERI / "parca" / (w + ".part")).exists()
+    assert i.istatistik()["bu"]["adet"] == 3
+    assert i.izleri_sil() == 5 and (ind / "kopan.pdf").exists()
+
+
+def test_tarama():
+    s = tarama.sayfada_bul(U + "/")
+    assert [x["ad"] for x in s] == ["Tasavvuf kitabı"], s
+    t = tarama.SiteArama()
+    t.baslat(U + "/", "")
+    bekle(lambda: t.d["bitti"])
+    assert {x["dosya"] for x in t.d["bulunan"]} == {"ic.pdf", "baska.pdf"}, t.d
+    t.baslat(U + "/", "FIKIH")
+    bekle(lambda: t.d["bitti"])
+    assert [x["dosya"] for x in t.d["bulunan"]] == ["baska.pdf"]
+
+
+def test_belgeler():
+    a = ortak.Ayarlar()
+    (ortak.INDIRILENLER / "tek.pdf").write_bytes(KUCUK)
+    (ortak.INDIRILENLER / "bozuk.pdf").write_bytes(b"%PDF-1.4 bozuk")
+    r = belgeler.ara("TASAVVUF  hakkında", ["tek.pdf", "bozuk.pdf"])
+    assert r["sonuc"][0]["sayfa"] == 1 and r["sonuc"][0]["es"] == "Tasavvuf hakkinda" and r["atlanan"] == ["bozuk.pdf"], r
+    assert belgeler.kapak("tek.pdf").startswith("data:image/jpeg")
+    assert belgeler.sayfa("tek.pdf", 0)["toplam"] == 1
+    a["favoriler"] = ["tek.pdf"]
+    assert belgeler.adlandir(a, "tek.pdf", "yeni: ad") == "yeni ad.pdf" and a["favoriler"] == ["yeni ad.pdf"]
+    for kotu in ("../ortak.py", "..", "a/b"):
+        try:
+            belgeler.yol(kotu)
+            raise AssertionError(kotu)
+        except ortak.Hata:
+            pass
+    assert belgeler.katla("İSTANBUL Iğdır ÂLÎ") == "istanbul igdir ali"
+
+
+def test_dns():
+    paket = ag.sorgu_paketi("a.com", 1, 7)
+    yanit = paket[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + paket[12:] + b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4\x01\x02\x03\x04"
+    assert ag.yanit_coz(yanit) == (0, ["1.2.3.4"], 60)
+    a = ortak.Ayarlar()
+    d = ag.Dns(a)
+    d._doh = lambda ad, tur: (0, ["0.0.0.0"], 60)
+    a["dns_acik"] = True
+    try:
+        import socket
+        socket.getaddrinfo("reklam.example.com", 443)
+        raise AssertionError
+    except OSError as e:
+        assert "DNSENGEL" in str(e) and a["engellenen"] == 1
+    finally:
+        a["dns_acik"] = False
+
+
+def test_atif():
+    m = arastirma.metni_isle("TASAVVUF\nMüellif:\nREŞAT ÖNGÖREN\n" + "Tasavvuf bu uzun paragrafta anlatılan konudur ve yeterince uzundur, evet öyle.\n"
+                             + "Bu paragraf bambaşka bir konudan söz eder ve aranan kelimeyi hiç içermez, tamam.\nBİBLİYOGRAFYA\nSerrâc, el-Lümaʿ.\nKuşeyrî, er-Risâle.\n\n"
+                             "Bu bölüm ilk olarak 2011 yılında İstanbul'da basılan 40. cildinde, 119-126 numaralı sayfalarda yer almıştır.", "tasavvuf")
+    k = m["kunye"]
+    assert k["yazar"] == "Reşat Öngören" and len(m["bolumler"]) == 1 and len(m["kaynakca"]) == 2, m
+    assert arastirma.dipnot(k) == "Reşat Öngören, “Tasavvuf,” Türkiye Diyanet Vakfı İslâm Ansiklopedisi (İstanbul: TDV Yayınları, 2011), 40:119-126.", arastirma.dipnot(k)
+    assert arastirma.kaynakca(k).startswith("Öngören, Reşat. “Tasavvuf.” ")
+    assert arastirma.tdv_adresi("Ebû Hanîfe") == "https://islamansiklopedisi.org.tr/ebu-hanife"
+    at = arastirma.Atiflar()
+    for y in ("Ali Zeki", "Veli Çelik", "Can Demir", "İsa Şahin", "Oya Işık"):
+        at.kaydet({"tur": "kitap", "yazar": y, "baslik": "X"})
+    assert [x["yazar"].split()[1] for x in at.hepsi()] == ["Çelik", "Demir", "Işık", "Şahin", "Zeki"]
+
+
+def test_guncelleme():
+    s = guncelleme.surum_sayisi
+    assert s("v1.10.0") > s("1.9.9")
+    import hashlib
+    g = guncelleme.Guncelleyici(ortak.Ayarlar())
+    hedef = Path(KOK) / "x.yeni"
+    v = {"browser_download_url": U + "/ic.pdf", "size": len(KUCUK), "digest": "sha256:" + hashlib.sha256(KUCUK).hexdigest()}
+    g.dosyayi_al(v, hedef)
+    exe = Path(KOK) / "x.exe"
+    exe.write_bytes(b"eski")
+    guncelleme.degistir(exe, hedef)
+    assert exe.read_bytes() == KUCUK and Path(str(exe) + ".eski").read_bytes() == b"eski"
+    for d in ("sha256:" + "0" * 64, None):
+        try:
+            g.dosyayi_al({**v, "digest": d}, hedef)
+            raise AssertionError
+        except ortak.Hata:
+            pass
+
+
+def test_ceviri():
+    kok = Path(__file__).resolve().parent.parent
+    js = (kok / "arayuz" / "app.js").read_text(encoding="utf-8")
+    dil = (kok / "arayuz" / "dil.js").read_text(encoding="utf-8")
+    coz = lambda x: x.replace("\\'", "'")
+    var = {coz(a or b) for a, b in re.findall(r"""(?:'((?:[^'\\]|\\.)*)'|"([^"]*)")\s*:""", dil)}
+    ister = {coz(x) for x in re.findall(r"\bT\('((?:[^'\\]|\\.)*)'", js)}
+    for f in kok.glob("*.py"):
+        ister |= set(re.findall(r'raise (?:Hata|Kalici|Gecici)\("([^"]+)"', f.read_text(encoding="utf-8")))
+    assert not ister - var, ister - var
+
+
+kaldi = 0
+for ad, f in list(globals().items()):
+    if ad.startswith("test_"):
+        try:
+            f()
+            print("GEÇTİ ", ad)
+        except Exception:
+            import traceback
+            kaldi += 1
+            print("KALDI ", ad)
+            traceback.print_exc()
+sys.stdout.flush()
+sys.stderr.flush()
+os._exit(1 if kaldi else 0)

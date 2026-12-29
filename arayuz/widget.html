@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>PDFindir</title>
+<link rel="stylesheet" href="app.css">
+<style>
+body{display:flex;flex-direction:column;padding:12px 14px;gap:9px;border:1px solid var(--cizgi);height:100vh}
+.pywebview-drag-region{cursor:move;display:flex;align-items:center;gap:8px}
+.pywebview-drag-region b{color:var(--vurgu)}
+#d{min-height:38px}
+</style></head><body>
+<div class="sira" style="flex-wrap:nowrap"><div class="pywebview-drag-region esnek">PDF<b style="margin-left:-8px">indir</b></div>
+<button class="d mini" id="g"></button><button class="sim" id="k" aria-label="Kapat">✕</button></div>
+<form class="sira" id="f" style="flex-wrap:nowrap"><input type="text" class="esnek" id="l" spellcheck="false"><button class="d ana" id="i"></button></form>
+<div id="d"><div class="ad" id="a"></div><div class="cubuk"><i id="c" style="transform:scaleX(0)"></i></div><div class="soluk kucuk" id="s"></div></div>
+<script src="dil.js"></script>
+<script>
+const $ = i => document.getElementById(i); let dil = 'tr'; const T = s => dil === 'en' ? (EN[s] ?? s) : s;
+async function don() {
+  const r = await pywebview.api.mini_durum(); if (r.ok) {
+    const { liste, dil: d, tema } = r.v; dil = d; document.documentElement.dataset.tema = tema;
+    $('g').textContent = T('Aç'); $('i').textContent = T('İndir'); $('l').placeholder = T('Linki yapıştırın');
+    const c = liste.filter(x => x.durum === 'indiriliyor'), x = c[0] || liste[0];
+    $('a').textContent = x ? x.ad : T('Henüz indirme yok.');
+    $('c').style.transform = `scaleX(${x && x.boyut ? x.inen / x.boyut : 0})`;
+    $('s').textContent = c.length ? (x.hiz / 1048576).toFixed(1) + ' MB/' + T('sn') + (c.length > 1 ? ` · +${c.length - 1}` : '') : x ? T({ bitti: 'İndirildi', hata: x.hata, bekliyor: x.hata, sirada: 'Sırada', duraklatildi: 'Duraklatıldı', wifi: 'Wi-Fi bekleniyor' }[x.durum]) : '';
+  } setTimeout(don, 900);
+}
+$('f').onsubmit = async e => { e.preventDefault(); const r = await pywebview.api.ekle($('l').value); $('l').value = ''; if (!r.ok) $('l').placeholder = T(r.hata); else if (r.v[0].ayni) $('l').placeholder = T('Bu dosya zaten var'); };
+$('g').onclick = () => pywebview.api.goster(); $('k').onclick = () => pywebview.api.widget();
+addEventListener('pywebviewready', don);
+</script></body></html>

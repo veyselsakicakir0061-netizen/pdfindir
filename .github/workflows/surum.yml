@@ -1,0 +1,39 @@
+# PR birleşip surum.txt değişince exe'yi derler ve o sürümü yayımlar.
+name: Sürüm
+on:
+  push:
+    branches: [main]
+    paths: [surum.txt]
+permissions:
+  contents: write
+jobs:
+  derle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - name: Sürüm ve depo adını yaz
+        shell: python
+        run: |
+          import os, re, pathlib
+          p = pathlib.Path("ortak.py")
+          s = p.read_text(encoding="utf-8")
+          surum = pathlib.Path("surum.txt").read_text(encoding="utf-8").strip()
+          assert re.fullmatch(r"\d+\.\d+\.\d+", surum), "surum.txt 1.2.3 olmali"
+          s = re.sub(r'^SURUM = ".*"', f'SURUM = "{surum}"', s, flags=re.M)
+          s = re.sub(r'^DEPO = ".*"', f'DEPO = "{os.environ["GITHUB_REPOSITORY"]}"', s, flags=re.M)
+          p.write_text(s, encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"ETIKET=v{surum}\n")
+      - run: python testler/test_motor.py
+      - run: ./derle.ps1 -Python python -Cikti cikti
+        shell: pwsh
+      - name: Yayımla
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:ETIKET cikti/PDFindir.exe --target $env:GITHUB_SHA --title $env:ETIKET --notes-file "notlar/$env:ETIKET.md"

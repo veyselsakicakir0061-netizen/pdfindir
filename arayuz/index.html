@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="tr" data-tema="koyu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'">
+<title>PDFindir</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<canvas id="gok" aria-hidden="true"></canvas>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-indir" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-dosya" viewBox="0 0 24 24"><path d="M4 5h6l2 3h8v11H4z"/></symbol>
+  <symbol id="i-ara" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
+  <symbol id="i-kitap" viewBox="0 0 24 24"><path d="M12 6c-2-2-5-2-8-2v14c3 0 6 0 8 2 2-2 5-2 8-2V4c-3 0-6 0-8 2zm0 0v14"/></symbol>
+  <symbol id="i-yildiz" viewBox="0 0 24 24"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17.100l-5.600 3.100 1.200-6.300L3 9.600l6.300-.8z"/></symbol>
+  <symbol id="i-ayar" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/></symbol>
+  <symbol id="i-liste" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-kalkan" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></symbol>
+  <symbol id="i-dur" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-oynat" viewBox="0 0 24 24"><path d="M7 4.500v15l12-7.500z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-nokta" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+  <symbol id="i-geri" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+  <symbol id="i-ileri" viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></symbol>
+  <symbol id="i-mini" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM13 12h7"/></symbol>
+</defs></svg>
+
+<aside id="yan">
+  <button id="marka" title="PDFindir">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><g class="yildiz8"><rect x="10" y="10" width="28" height="28"/><rect x="10" y="10" width="28" height="28" transform="rotate(45 24 24)"/></g><path class="ok" d="M24 15v16m-6.500-6 6.500 6.500 6.500-6.500"/></svg>
+    <span>PDF<b>indir</b></span>
+  </button>
+  <nav id="menu"></nav>
+  <div id="yanalt"></div>
+</aside>
+<main id="ana" tabindex="-1"></main>
+<div id="serit"></div>
+<div id="tostlar" role="status" aria-live="polite"></div>
+<div id="okuyucu" hidden></div>
+<dialog id="kutu"></dialog>
+<div id="baski"></div>
+<audio id="ses"></audio>
+<script src="dil.js"></script>
+<script src="gok.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
