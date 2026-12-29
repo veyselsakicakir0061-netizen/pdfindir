@@ -235,6 +235,37 @@ def test_belgeler():
     assert belgeler.katla("İSTANBUL Iğdır ÂLÎ") == "istanbul igdir ali"
 
 
+def test_yerinden_ekle():
+    a, dis = ortak.Ayarlar(), Path(tempfile.mkdtemp()) / "Benim kitabım.pdf"
+    dis.write_bytes(KUCUK)
+    onceki = sorted(x.name for x in ortak.INDIRILENLER.iterdir())
+    assert belgeler.yerinden_ekle([str(dis), str(dis).upper(), str(dis.parent / "yok.pdf")]) == 1
+    ad = str(dis)
+    assert sorted(x.name for x in ortak.INDIRILENLER.iterdir()) == onceki  # kopya yok
+    k = next(x for x in belgeler.listele(a) if x["ad"] == ad)
+    assert k["ekli"] and not k["eksik"] and k["boyut"] == len(KUCUK)
+    assert belgeler.kapak(ad) and belgeler.sayfalarda_ara("tasavvuf", ad)[0]["sayfalar"] == [[1, 1]]
+    assert belgeler.bilgi(ad)["ad"] == "Benim kitabım.pdf"
+    belgeler._ekli = None  # uygulama yeniden açılmış gibi
+    assert ad in belgeler.ekliler()
+    try:
+        belgeler.adlandir(a, ad, "x")
+        raise AssertionError
+    except ortak.Hata:
+        pass
+    belgeler.sil(a, [ad])
+    assert dis.read_bytes() == KUCUK and ad not in belgeler.ekliler()  # asıl dosya duruyor
+    try:
+        belgeler.yol(ad)
+        raise AssertionError
+    except ortak.Hata:
+        pass
+    belgeler.yerinden_ekle([ad])
+    dis.unlink()
+    assert next(x for x in belgeler.listele(a) if x["ad"] == ad)["eksik"]
+    belgeler.sil(a, [ad])
+
+
 def test_dns():
     paket = ag.sorgu_paketi("a.com", 1, 7)
     yanit = paket[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + paket[12:] + b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4\x01\x02\x03\x04"

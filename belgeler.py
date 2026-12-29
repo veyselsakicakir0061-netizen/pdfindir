@@ -5,7 +5,6 @@ import hashlib
 import io
 import json
 import os
-import shutil
 import subprocess
 import threading
 import time
@@ -16,7 +15,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from linkler import BELGE, temiz_ad, uzanti
-from ortak import INDIRILENLER, VERI, Hata, hata_yaz
+from ortak import INDIRILENLER, VERI, Hata, hata_yaz, json_oku, json_yaz
 
 METIN = VERI / "metin"
 _pdf = threading.RLock()  # pdfium aynı anda tek iş parçacığı ister
@@ -41,7 +40,22 @@ def katla(s):
     return s.translate(_T)
 
 
+# Bilgisayardaki yerinden eklenen dosyalar: {tam yol: eklenme zamanı}. Bunların adı olarak tam yol kullanılır.
+_ekli = None
+
+
+def ekliler():
+    global _ekli
+    if _ekli is None:
+        _ekli = json_oku("ekli.json", {})
+    return _ekli
+
+
 def yol(ad):
+    if ad in ekliler():
+        if not os.path.isfile(ad):
+            raise Hata("Dosya yerinde yok; taşınmış ya da silinmiş olabilir.")
+        return Path(ad)
     if not ad or ad != os.path.basename(ad) or ad in (".", ".."):
         raise Hata("Geçersiz dosya adı.")
     p = INDIRILENLER / ad
@@ -57,6 +71,13 @@ def listele(ayar):
         if d.is_file() and u in BELGE:
             s = d.stat()
             cikti.append({"ad": d.name, "uzanti": u, "boyut": s.st_size, "tarih": s.st_mtime, "favori": d.name in fav})
+    for tam, zaman in ekliler().items():
+        try:
+            boy, eksik = os.stat(tam).st_size, False
+        except OSError:
+            boy, eksik = 0, True
+        cikti.append({"ad": tam, "uzanti": uzanti(tam), "boyut": boy, "tarih": zaman, "favori": tam in fav,
+                      "ekli": True, "eksik": eksik})
     return sorted(cikti, key=lambda x: -x["tarih"])
 
 
@@ -212,7 +233,7 @@ def ara(kelime, adlar):
 def bilgi(ad):
     p = yol(ad)
     s = p.stat()
-    b = {"ad": ad, "boyut": s.st_size, "tarih": s.st_mtime, "yol": str(p), "sayfa": None, "baslik": "", "yazar": ""}
+    b = {"ad": p.name, "boyut": s.st_size, "tarih": s.st_mtime, "yol": str(p), "sayfa": None, "baslik": "", "yazar": ""}
     if uzanti(ad) == "pdf":
         with _pdf:
             d = _ac(p)
@@ -225,6 +246,8 @@ def bilgi(ad):
 
 
 def adlandir(ayar, ad, yeni):
+    if ad in ekliler():
+        raise Hata("Bilgisayardan eklenen dosyanın adı buradan değiştirilemez.")
     p = yol(ad)
     u = uzanti(ad)
     yeni = temiz_ad(yeni)
@@ -252,7 +275,16 @@ class _SHOP(ctypes.Structure):
 
 
 def sil(ayar, adlar):
-    """Geri Dönüşüm Kutusu'na taşır."""
+    """İndirilenleri Geri Dönüşüm Kutusu'na taşır. Bilgisayardan eklenenlere dokunmaz, yalnızca listeden çıkarır."""
+    disari = [a for a in adlar if a in ekliler()]
+    if disari:
+        for a in disari:
+            del _ekli[a]
+        json_yaz("ekli.json", _ekli)
+        ayar["favoriler"] = [f for f in ayar["favoriler"] if f not in disari]
+        adlar = [a for a in adlar if a not in disari]
+    if not adlar:
+        return
     tampon = ctypes.create_unicode_buffer("\0".join(str(yol(a)) for a in adlar) + "\0\0")
     # FOF_ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI
     op = _SHOP(None, 3, ctypes.cast(tampon, ctypes.c_void_p), None, 0x40 | 0x10 | 0x4 | 0x400, False, None, None)
@@ -276,15 +308,16 @@ def panoya_kopyala(adlar):
         raise Hata("Dosyalar panoya kopyalanamadı.")
 
 
-def iceri_al(yollar):
-    from indirici import bos_ad
-    n = 0
+def yerinden_ekle(yollar):
+    """Dosyaları kopyalamadan, bulundukları yerle listeye ekler."""
+    var, n = {os.path.normcase(x) for x in ekliler()}, 0
     for y in yollar or []:
-        y = Path(y)
-        ad = temiz_ad(y.name)
-        if uzanti(ad) in BELGE and y.is_file() and y.parent != INDIRILENLER:
-            hedef = INDIRILENLER / bos_ad(ad)
-            shutil.copyfile(y, hedef)
-            os.utime(hedef, (time.time(), time.time()))
+        y = os.path.abspath(y)
+        if uzanti(y) in BELGE and os.path.isfile(y) and os.path.normcase(y) not in var \
+                and os.path.normcase(os.path.dirname(y)) != os.path.normcase(str(INDIRILENLER)):
+            _ekli[y] = time.time()
+            var.add(os.path.normcase(y))
             n += 1
+    if n:
+        json_yaz("ekli.json", _ekli)
     return n
