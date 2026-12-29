@@ -245,6 +245,20 @@ def bilgi(ad):
     return b
 
 
+def kunye_bilgisi(ad, no):
+    """PDF'in içindeki başlık ve yazar ile sayfanın basılı numarası (yazılmışsa)."""
+    with _pdf:
+        b = _belge(ad)
+        m = b.get_metadata_dict()
+        etiket = (b.get_page_label(no) or "").strip() if 0 <= no < len(b) else ""
+    baslik = " ".join(m.get("Title", "").split())
+    ham = yol(ad).name.rsplit(".", 1)[0]
+    if len(baslik) < 4 or baslik.lower().startswith(("microsoft word", "untitled", "adsız")) \
+            or uzanti(baslik) in BELGE | {"indd", "tex", "dvi", "qxd"}:
+        baslik = " ".join(ham.replace("_", " ").split())
+    return {"baslik": baslik, "yazar": " ".join(m.get("Author", "").split()), "etiket": etiket}
+
+
 def adlandir(ayar, ad, yeni):
     if ad in ekliler():
         raise Hata("Bilgisayardan eklenen dosyanın adı buradan değiştirilemez.")

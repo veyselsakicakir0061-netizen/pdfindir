@@ -122,19 +122,37 @@ def _baglan(l):
     return l[0] if len(l) < 2 else (" ve ".join(l) if len(l) == 2 else ", ".join(l[:-1]) + " ve " + l[-1])
 
 
-def dipnot(k):
+def _egik(s):
+    return f"\x02{s}\x03" if s else ""
+
+
+def duz(s):
+    return s.replace("\x02", "").replace("\x03", "")
+
+
+def bicimli(s):
+    """Eser adı italik HTML."""
+    return html.escape(s, quote=False).replace("\x02", "<i>").replace("\x03", "</i>")
+
+
+def _alanlar(k):
+    return {a: str(k.get(a) or "").strip() for a in ALANLAR}
+
+
+def _dipnot(k):
+    k = _alanlar(k)
     y = _yazarlar(k["yazar"])
     y = (y[0] + " vd." if len(y) > 3 else _baglan(y)) if y else ""
     bas = y + ", " if y else ""
-    b = k["baslik"].strip()
+    b = k["baslik"]
     if k["tur"] == "kitap":
         kunye = _kunye(k)
-        return bas + b + (f" ({kunye})" if kunye else "") + (f", {k['sayfa']}" if k["sayfa"] else "") + "."
+        return bas + _egik(b) + (f" ({kunye})" if kunye else "") + (f", {k['sayfa']}" if k["sayfa"] else "") + "."
     if k["tur"] == "makale":
-        s = f"{bas}“{b},” {k['eser']}" + (f" {k['cilt']}" if k["cilt"] else "") + (f", sy. {k['sayi']}" if k["sayi"] else "")
+        s = f"{bas}“{b},” {_egik(k['eser'])}" + (f" {k['cilt']}" if k["cilt"] else "") + (f", sy. {k['sayi']}" if k["sayi"] else "")
         s += (f" ({k['yil']})" if k["yil"] else "") + (f": {k['sayfa']}" if k["sayfa"] else "")
         return s + (f", {k['url']}" if k["url"] else "") + "."
-    s = f"{bas}“{b},” {k['eser']}"
+    s = f"{bas}“{b},” {_egik(k['eser'])}"
     kunye = _kunye(k) if k["yil"] else ""
     s += f" ({kunye})" if kunye else ""
     if k["cilt"]:
@@ -151,20 +169,23 @@ def _kunye(k):
     return ", ".join(filter(None, (yer, k["yil"])))
 
 
-def kaynakca(k):
+def _kaynakca(k):
+    k = _alanlar(k)
+    # Kaynakçada tek sayfa değil, makalenin ya da maddenin sayfa aralığı yazılır
+    aralik = k["aralik"] or ("" if k["pdf"] else k["sayfa"])
     y = _yazarlar(k["yazar"])
     bas = _baglan([_ters(y[0])] + y[1:]) if y else ""
     bas = bas + (" " if bas.endswith(".") else ". ") if bas else ""
-    b = k["baslik"].strip()
+    b = k["baslik"]
     if k["tur"] == "kitap":
-        return f"{bas}{b}. {_kunye(k)}".rstrip(". ") + "."
+        return f"{bas}{_egik(b)}. {_kunye(k)}".rstrip(". ") + "."
     if k["tur"] == "makale":
-        s = f"{bas}“{b}.” {k['eser']}" + (f" {k['cilt']}" if k["cilt"] else "") + (f", sy. {k['sayi']}" if k["sayi"] else "")
-        s += (f" ({k['yil']})" if k["yil"] else "") + (f": {k['sayfa']}" if k["sayfa"] else "") + "."
+        s = f"{bas}“{b}.” {_egik(k['eser'])}" + (f" {k['cilt']}" if k["cilt"] else "") + (f", sy. {k['sayi']}" if k["sayi"] else "")
+        s += (f" ({k['yil']})" if k["yil"] else "") + (f": {aralik}" if aralik else "") + "."
         return s + (f" {k['url']}." if k["url"] else "")
-    s = f"{bas}“{b}.” {k['eser']}"
+    s = f"{bas}“{b}.” {_egik(k['eser'])}"
     if k["cilt"]:
-        s += f", {k['cilt']}" + (f":{k['sayfa']}" if k["sayfa"] else "")
+        s += f", {k['cilt']}" + (f":{aralik}" if aralik else "")
     s += "."
     if k["yil"]:
         s += f" {_kunye(k)}."
@@ -173,30 +194,76 @@ def kaynakca(k):
     return s
 
 
-ALANLAR = ("tur", "yazar", "baslik", "eser", "yer", "yayinevi", "yil", "cilt", "sayi", "sayfa", "url", "erisim")
+def dipnot(k):
+    return duz(_dipnot(k))
+
+
+def kaynakca(k):
+    return duz(_kaynakca(k))
+
+
+def yaz(k):
+    """Atfın düz ve italikli hâlleri."""
+    d, b = _dipnot(k), _kaynakca(k)
+    return {"dipnot": duz(d), "dipnot_html": bicimli(d), "kaynakca": duz(b), "kaynakca_html": bicimli(b)}
+
+
+ALANLAR = ("tur", "yazar", "baslik", "eser", "yer", "yayinevi", "yil", "cilt", "sayi", "sayfa", "aralik", "url", "erisim", "pdf")
 
 
 class Atiflar:
     def __init__(self):
         self.l = json_oku("atiflar.json", [])
+        self.pdfler = json_oku("kunyeler.json", {})  # PDF başına künye: bir kez yazılır, hatırlanır
 
     def hepsi(self):
         def sira(k):  # Türk alfabesine göre
             alfabe = " abcçdefgğhıijklmnoöpqrsştuüvwxyz"
             s = kaynakca(k).replace("I", "ı").replace("İ", "i").lower().translate(str.maketrans("âîû", "aiu"))
             return [alfabe.find(c) for c in s if c in alfabe]
-        return [{**k, "dipnot": dipnot(k), "kaynakca": kaynakca(k)} for k in sorted(self.l, key=sira)]
+        return sorted(({**k, **yaz(k), "no": i} for i, k in enumerate(self.l)), key=sira)
 
     def kaydet(self, k):
-        t = {a: str(k.get(a) or "").strip()[:600] for a in ALANLAR}
+        t = {a: x[:600] for a, x in _alanlar(k).items()}
         if not t["baslik"]:
             raise Hata("Başlık boş olamaz.")
         if t["tur"] not in ("ansiklopedi", "kitap", "makale"):
             t["tur"] = "kitap"
         t["id"] = k.get("id") or uuid.uuid4().hex
-        self.l = [x for x in self.l if x["id"] != t["id"]] + [t]
+        for i, x in enumerate(self.l):
+            if x["id"] == t["id"]:
+                self.l[i] = t
+                break
+        else:
+            self.l.append(t)
         json_yaz("atiflar.json", self.l)
 
     def sil(self, kimlik):
         self.l = [x for x in self.l if x["id"] != kimlik]
         json_yaz("atiflar.json", self.l)
+
+    def pdf_kunye(self, ad, no):
+        """PDF'in künyesi ve no. sayfanın (1'den başlar) atıfta yazılacak numarası."""
+        import belgeler
+        k = self.pdfler.get(ad)
+        bilgi = belgeler.kunye_bilgisi(ad, no - 1)
+        if k:
+            fark = k.get("fark")
+            sayfa = str(no + fark) if fark is not None and no + fark > 0 else bilgi["etiket"] or str(no)
+            return {**_alanlar(k), "sayfa": sayfa, "kayitli": True}
+        return {**_alanlar({}), "tur": "kitap", "baslik": bilgi["baslik"], "yazar": bilgi["yazar"],
+                "sayfa": bilgi["etiket"] or str(no), "kayitli": False}
+
+    def pdf_kaydet(self, ad, k, no):
+        t = _alanlar(k)
+        m = re.match(r"\d+", t["sayfa"])
+        onceki = self.pdfler.get(ad, {}).get("fark")
+        t["fark"] = int(m[0]) - no if m else onceki
+        t["sayfa"] = ""
+        self.pdfler[ad] = t
+        json_yaz("kunyeler.json", self.pdfler)
+
+    def pdf_tasi(self, eski, yeni):
+        if eski != yeni and eski in self.pdfler:
+            self.pdfler[yeni] = self.pdfler.pop(eski)
+            json_yaz("kunyeler.json", self.pdfler)
