@@ -253,6 +253,15 @@ class Api:
         import belgeler
         return belgeler.ara(kelime, adlar)
 
+    @guvenli
+    def sayfalarda_ara(self, metin, ad):
+        import belgeler
+        belgeler.kelimeleri_ayir(metin)
+        try:
+            return belgeler.sayfalarda_ara(metin, ad)
+        except Hata:
+            return None  # bozuk ya da parolalı
+
     # --- araştırma
     @guvenli
     def tdv_ac(self, konu):
