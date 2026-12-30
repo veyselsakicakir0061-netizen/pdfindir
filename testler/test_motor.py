@@ -129,6 +129,12 @@ def test_linkler():
     assert c("https://github.com/a/b/blob/main/c d.pdf").endswith("/a/b/raw/main/c d.pdf")
     assert c("https://arxiv.org/abs/1706.03762v2") == "https://arxiv.org/pdf/1706.03762v2"
     assert linkler.linkleri_ayikla("bak: https://a.com/x_(1).pdf, ve http://b.com/y.pdf") == ["https://a.com/x_(1).pdf", "http://b.com/y.pdf"]
+    v = "https://tr.wikisource.org/wiki/Dosya:D%C3%82F%C4%B0'%C3%9C'L-GUM.pdf"
+    assert linkler.linkleri_ayikla(v) == [v] and linkler.linkleri_ayikla(f"<a href='{U}/a.pdf'>") == [U + "/a.pdf"]
+    assert linkler.linkleri_ayikla("'https://a.com/x.pdf','https://b.com/y.pdf'") == ["https://a.com/x.pdf", "https://b.com/y.pdf"]
+    assert c(v) == "https://tr.wikisource.org/wiki/Special:Redirect/file/D%C3%82F%C4%B0%27%C3%9C%27L-GUM.pdf" and c(c(v)) == c(v)
+    assert linkler.belge_linki(v) and not linkler.belge_linki(v.replace("Dosya:", "Dizin:"))
+    assert c("https://tr.wikipedia.org/wiki/Trabzon") == "https://tr.wikipedia.org/wiki/Trabzon"
     assert linkler.baslik_adi('attachment; filename="a/b.pdf"') == "a b.pdf"
     assert linkler.temiz_ad("CON.pdf") == "_CON.pdf"
 
@@ -202,6 +208,10 @@ def test_arsiv():
 
 
 def test_tarama():
+    sayfa = "".join(f'<a href="{h}">x</a>' for h in ("/wiki/Dosya:A'B_C.pdf", "/wiki/Dizin:A%27B_C.pdf", "https://commons.wikimedia.org/wiki/File:A%27B_C.pdf",
+                    "https://upload.wikimedia.org/wikipedia/commons/2/20/A%27B_C.pdf?utm_source=x", "/wiki/%C3%96zel:SayfayaBa%C4%9Flant%C4%B1lar/Dosya:A%27B_C.pdf", "/wiki/Dosya:D.pdf"))
+    b, diger = tarama.ayristir("https://tr.wikisource.org/wiki/Dosya:A'B_C.pdf", sayfa)
+    assert [x["ad"] for x in b] == ["A'B C.pdf", "D.pdf"] and "https://tr.wikisource.org/wiki/Dizin:A%27B_C.pdf" in diger, b
     s = tarama.sayfada_bul(U + "/")
     assert [x["ad"] for x in s] == ["Tasavvuf kitabı"], s
     t = tarama.SiteArama()

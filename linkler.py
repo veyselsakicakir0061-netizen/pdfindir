@@ -17,17 +17,36 @@ MIME = {
 
 
 def linkleri_ayikla(metin):
-    bulunan = re.findall(r"https?://[^\s<>\"'“”]+", metin or "")
+    # Kesme işareti adresin parçası olabilir (…DÂFİ'Ü'L…); yalnızca link tırnak içindeyse sınır sayılır
+    bulunan = re.findall(r"(?<=')https?://[^\s<>\"'“”]+|(?<!')https?://[^\s<>\"“”]+", metin or "")
     if not bulunan and re.fullmatch(r"\s*[\w-]+(\.[\w-]+)+(/\S*)?\s*", metin or ""):
         bulunan = ["https://" + metin.strip()]
     temiz = []
     for u in bulunan:
-        u = u.rstrip(".,;")
+        u = u.rstrip(".,;'")
         if u.endswith(")") and "(" not in u:
             u = u[:-1]
         if u not in temiz:
             temiz.append(u)
     return temiz
+
+
+_VIKI = re.compile(r"(?:^|\.)(?:wikipedia|wikisource|wikimedia|wikibooks|wiktionary|wikiquote)\.org$")
+
+
+def viki_dosyasi(url):
+    """Vikipedi, Vikikaynak ve Commons: "/wiki/Dosya:ad.pdf" PDF değil, onu tanıtan sayfadır.
+    None: viki sayfası değil; "": başka bir viki sayfası; yoksa dosyanın doğrudan adresi."""
+    p = up.urlsplit(url)
+    h = (p.hostname or "").lower()
+    if not _VIKI.search(h) or h.startswith("upload.") or not p.path.startswith(("/wiki/", "/w/")):
+        return None
+    if p.path.startswith("/wiki/Special:Redirect/file/"):
+        return url
+    m = re.match(r"/wiki/(?:Dosya|File|Datei|Fichier|Archivo|Файл|ملف|پرونده|Image|Resim):([^/]+)$", up.unquote(p.path), re.I)
+    if not m or uzanti(m[1]) not in BELGE:
+        return ""
+    return f"{p.scheme}://{p.netloc}/wiki/Special:Redirect/file/" + up.quote(m[1])
 
 
 def cevir(url):
@@ -60,6 +79,9 @@ def cevir(url):
         m = re.match(r"/(?:abs|pdf|html)/(.+?)(?:\.pdf)?/?$", p.path)
         if m:
             return "https://arxiv.org/pdf/" + m[1], "arXiv"
+    viki = viki_dosyasi(up.urlunsplit((p.scheme, p.netloc, p.path, "", "")))
+    if viki:
+        return viki, "Wikimedia"
     return up.urlunsplit((p.scheme, p.netloc, p.path, p.query, "")), ""
 
 
@@ -74,8 +96,10 @@ def belge_linki(url):
     except ValueError:
         return False
     yol = up.urlsplit(yeni).path.lower()
-    if kaynak in ("Google Drive", "Google Docs", "arXiv"):
+    if kaynak in ("Google Drive", "Google Docs", "arXiv", "Wikimedia"):
         return True
+    if viki_dosyasi(url) is not None:
+        return False
     return uzanti(yol) in BELGE - {"txt", "csv"}
 
 
