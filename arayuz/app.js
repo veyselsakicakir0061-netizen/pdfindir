@@ -448,7 +448,7 @@ addEventListener('drop', e => { e.preventDefault(); $('#hedef')?.classList.remov
 let basladi = false;
 async function basla() {
   if (basladi) return; basladi = true;
-  B = await api('baslangic'); A = { ...B.ayar, saglayici: B.saglayici }; D.dns = A.dns; tema(); D = await api('durum'); git('indir');
+  B = await api('baslangic'); A = { ...B.ayar, saglayici: B.saglayici }; D.dns = A.dns; tema(); D = await api('durum'); git('indir'); Acilis.hazir();
   (async function don() { try { await yenile(); } catch (e) { if (!e.bilinen) api('js_hata', String(e.stack)); } setTimeout(don, 700); })();
 }
 window.pywebview?.api?.durum ? basla() : addEventListener('pywebviewready', basla);
