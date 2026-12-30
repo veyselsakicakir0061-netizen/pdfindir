@@ -44,6 +44,9 @@ BUYUK, KUCUK = pdf_yap("Buyuk dosya", 3_000_000), pdf_yap("Tasavvuf hakkinda bir
 sayac, araliklar = {}, []
 
 
+robots = [b"/yasak"]
+
+
 class S(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -92,7 +95,11 @@ class S(http.server.BaseHTTPRequestHandler):
         elif y == "/ic.pdf":
             self.yolla(200, KUCUK)
         elif y == "/robots.txt":
-            self.yolla(200, b"User-agent: *\nDisallow: /yasak", "text/plain")
+            self.yolla(200, b"User-agent: *\nDisallow: " + robots[0], "text/plain")
+        elif y == "/mesgul_belge.pdf":
+            self.yolla(429, b"cok istek", "text/html")
+        elif y == "/yasak.pdf":
+            self.yolla(200, KUCUK)
         elif y in ("/", "/alt", "/yasak"):
             h = {"/": '<a href="/alt">alt</a><a href="/yasak">y</a><a href="/ic.pdf">Tasavvuf <b>kitabı</b></a>',
                  "/alt": '<a href="baska.pdf?x=1">Fıkıh</a><a href="/">ana</a>', "/yasak": '<a href="/gizli.pdf">g</a>'}[y]
@@ -221,6 +228,19 @@ def test_tarama():
     t.baslat(U + "/", "FIKIH")
     bekle(lambda: t.d["bitti"])
     assert [x["dosya"] for x in t.d["bulunan"]] == ["baska.pdf"]
+    # Verilen sayfa kapalı olsa da açılır; kalanı için robots.txt geçerlidir
+    t.baslat(U + "/yasak", "")
+    bekle(lambda: t.d["bitti"])
+    assert {x["dosya"] for x in t.d["bulunan"]} == {"gizli.pdf", "ic.pdf", "baska.pdf"} and not t.d["hata"], t.d
+    assert tarama.sayfada_bul(U + "/mesgul_belge.pdf")[0]["ad"] == "mesgul belge.pdf"
+    robots[0] = b"/"
+    try:
+        for u, dosya in (("/yasak.pdf", "yasak.pdf"), ("/mesgul_belge.pdf", "mesgul_belge.pdf"), ("/", "ic.pdf")):
+            t.baslat(U + u, "")
+            bekle(lambda: t.d["bitti"])
+            assert [x["dosya"] for x in t.d["bulunan"]] == [dosya] and t.d["sayfa"] == 1 and "yalnızca" in t.d["hata"], t.d
+    finally:
+        robots[0] = b"/yasak"
 
 
 def test_belgeler():
