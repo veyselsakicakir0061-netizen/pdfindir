@@ -376,7 +376,7 @@ class Uygulama:
         self.gelen, self.pano = ilk_link, ""
         self._kendi_metni = ""
         self.pencere = self.kucuk = self.tepsi = None
-        self._cikiyor = False
+        self._cikiyor = self._gizli = False
         threading.Thread(target=eskiyi_sil, daemon=True).start()
 
     def ocr_bitti(self, asil, kopya):
@@ -397,12 +397,19 @@ class Uygulama:
                         if m.startswith(("http://", "https://")):
                             self.gelen = m
                         c.sendall(b"TAMAM")
-                        self.goster()
+                        self.goster(acilis=not m)
             except OSError:
                 time.sleep(0.2)
 
-    def goster(self):
+    def goster(self, acilis=False):
+        """acilis: exe'ye yeniden tıklandı; pencere saatin yanındaysa kitap ekranı bir daha oynar."""
         if self.pencere:
+            if acilis and self._gizli:
+                try:
+                    self.pencere.evaluate_js("Acilis.oynat()")
+                except Exception:  # süs; pencerenin açılmasını engellemesin
+                    istisna_yaz("Açılış ekranı")
+            self._gizli = False
             self.pencere.show()
             self.pencere.restore()
 
@@ -415,6 +422,7 @@ class Uygulama:
 
     def _gizle(self):
         self.pencere.hide()
+        self._gizli = True
         if not self.ayar["tepsi_bildirildi"]:
             self.ayar["tepsi_bildirildi"] = True
             self.bildir("Uygulama saatin yanında çalışmaya devam ediyor.", "The app keeps running next to the clock.")
