@@ -65,6 +65,7 @@ function ekIndir() {
   $('#yapistir').onclick = async () => { $('#link').value = await navigator.clipboard.readText().catch(() => ''); $('#link').focus(); };
   $('#link').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#git').click(); } };
   $('#git').onclick = e => mesgul(e.currentTarget, calistir);
+  if (sayfaBulunan === 'hata') sayfaBulunan = null;
   modCiz(); bulCiz();
 }
 function modCiz() {
@@ -77,7 +78,7 @@ function modCiz() {
 async function calistir() {
   const u = $('#link').value.trim(); if (!u) return $('#link').focus();
   if (mod === 'link') { if (await indir(u)) $('#link').value = ''; }
-  else if (mod === 'sayfa') { bulunan = []; sayfaBulunan = null; bulCiz(T('Sayfa okunuyor…')); try { bulunan = await api('sayfada_bul', u); sayfaBulunan = true; } finally { bulCiz(); } }
+  else if (mod === 'sayfa') { bulunan = []; sayfaBulunan = null; bulCiz(T('Sayfa okunuyor…')); try { bulunan = await api('sayfada_bul', u); sayfaBulunan = true; bulCiz(); } catch (e) { sayfaBulunan = 'hata'; bulCiz(T('PDF aranamadı')); throw e; } }
   else { bulunan = []; sayfaBulunan = null; await api('site_ara', u, $('#kelime').value); D.site = { calisiyor: true, sayfa: 0, bulunan: 0 }; bulCiz(); }
 }
 async function indir(metin, zorla = false) {
@@ -88,7 +89,7 @@ async function indir(metin, zorla = false) {
 }
 function bulCiz(bekle) {
   const y = $('#bulunanlar'); if (!y) return;
-  const s = D.site, siteVar = !sayfaBulunan && (s.calisiyor || s.bitti);
+  const s = D.site, siteVar = !bekle && !sayfaBulunan && (s.calisiyor || s.bitti);
   if (!bekle && !sayfaBulunan && !siteVar) return y.innerHTML = '';
   const secili = new Set($$('#bulunanlar input:not(:checked)').map(i => i.value));
   y.innerHTML = `<div class="kart"><div class="sira"><h2 class="esnek" style="margin:0">${bekle || T('% PDF bulundu', bulunan.length)}</h2>${siteVar && s.calisiyor ? `<button class="d mini" id="dur">${T('Aramayı durdur')}</button>` : ''}${bulunan.length ? `<button class="d ana mini" id="hepsi">${T('Seçilenleri indir')}</button>` : ''}</div>

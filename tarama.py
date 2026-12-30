@@ -9,7 +9,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from belgeler import katla
-from linkler import adres_adi, belge_linki, cevir, uzanti
+from linkler import adres_adi, belge_linki, cevir, uzanti, viki_dosyasi
 from ortak import UA, Hata, istisna_yaz
 
 EN_COK = 400
@@ -56,6 +56,15 @@ def ayristir(url, veri):
                 continue
             up.urlsplit(tam).port
         except ValueError:
+            continue
+        viki = viki_dosyasi(tam)
+        if viki or (up.urlsplit(tam).hostname or "") == "upload.wikimedia.org" and uzanti(up.urlsplit(tam).path) == "pdf":
+            # Aynı dosyaya birçok bağlantı verilir; dosya adına göre bir kez gösterilir
+            ad = adres_adi(viki or tam).replace("_", " ")
+            if uzanti(ad) == "pdf" and not any(adres_adi(u).replace("_", " ") == ad for u in belge):
+                belge[viki or up.urlsplit(tam)._replace(query="").geturl()] = ad
+            if viki:
+                diger.append(tam)
             continue
         if tam in kesin or belge_linki(tam) and (uzanti(up.urlsplit(tam).path) in ("", "pdf") or cevir(tam)[1]):
             if tam not in belge or len(metin) > len(belge[tam]):
@@ -114,13 +123,14 @@ class SiteArama:
                 robot.parse([])
             ara = min(max(float(robot.crawl_delay("Sahaf") or 0), ARA), 10)
             kelimeler = katla(kelime or "").split()
-            kuyruk, gorulen, pdfler = deque([url]), {url}, set()
+            kuyruk, gorulen, pdfler, engel = deque([url]), {url}, set(), False
             for harita in (robot.site_maps() or [kok + "/sitemap.xml"])[:3]:
                 self._harita(s, harita, ev, kuyruk, gorulen)
             while kuyruk and d["sayfa"] < EN_COK and no == self._no:
                 u = kuyruk.popleft()
                 d["kuyruk"] = len(kuyruk)
                 if not robot.can_fetch("Sahaf", u):
+                    engel = True
                     continue
                 d["sayfa"] += 1
                 try:
@@ -144,6 +154,8 @@ class SiteArama:
                         gorulen.add(x)
                         kuyruk.append(x)
                 time.sleep(ara)
+            if engel and not d["sayfa"]:
+                d["hata"] = "Bu site otomatik taramaya izin vermiyor."
         except Exception:
             istisna_yaz("Site arama")
             d["hata"] = "Beklenmeyen bir hata oldu."
