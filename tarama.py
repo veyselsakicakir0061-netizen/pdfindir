@@ -74,14 +74,26 @@ def ayristir(url, veri):
     return [{"url": u, "ad": (m or adres_adi(u) or u)[:200], "dosya": adres_adi(u)} for u, m in belge.items()], diger
 
 
+def _kendisi(url):
+    return {"url": url, "ad": adres_adi(url).replace("_", " ") or url, "dosya": adres_adi(url)}
+
+
+def _mesgul_belge(url, e):
+    """Sunucu meşgul diye açılamayan PDF linki: yine de listelenir, indirici sonra yeniden dener."""
+    k = e.response.status_code if e.response is not None else 0
+    return belge_linki(url) and (k == 429 or k >= 500 or isinstance(e, requests.Timeout))
+
+
 def sayfada_bul(url):
     try:
         son, veri, tur = _al(_oturum(), url)
     except requests.RequestException as e:
+        if _mesgul_belge(url, e):
+            return [_kendisi(url)]
         raise Hata("Sayfa açılamadı.") from e
     if not veri:
         if "pdf" in tur:
-            return [{"url": url, "ad": adres_adi(url) or url, "dosya": adres_adi(url)}]
+            return [_kendisi(url)]
         raise Hata("Bu adres bir web sayfası değil.")
     return ayristir(son, veri)[0]
 
@@ -126,36 +138,46 @@ class SiteArama:
             kuyruk, gorulen, pdfler, engel = deque([url]), {url}, set(), False
             for harita in (robot.site_maps() or [kok + "/sitemap.xml"])[:3]:
                 self._harita(s, harita, ev, kuyruk, gorulen)
-            while kuyruk and d["sayfa"] < EN_COK and no == self._no:
-                u = kuyruk.popleft()
-                d["kuyruk"] = len(kuyruk)
-                if not robot.can_fetch("Sahaf", u):
-                    engel = True
-                    continue
-                d["sayfa"] += 1
-                try:
-                    son, veri, _ = _al(s, u)
-                except requests.RequestException:
-                    if d["sayfa"] == 1:
-                        d["hata"] = "Site açılamadı."
-                    continue
-                if not veri or not self._ayni(son, ev):
-                    continue
-                belgeler, diger = ayristir(son, veri)
-                for b in belgeler:
-                    if b["url"] in pdfler:
-                        continue
+            if not robot.can_fetch("Sahaf", url) and kok + "/" not in gorulen:
+                gorulen.add(kok + "/")  # verilen sayfa kapalıysa sitenin açık bölümü ana sayfadan gezilir
+                kuyruk.append(kok + "/")
+
+            def ekle(b):
+                if b["url"] not in pdfler:
                     pdfler.add(b["url"])
                     metin = katla(b["ad"] + " " + up.unquote(b["url"]))
                     if all(k in metin for k in kelimeler):
                         d["bulunan"].append(b)
+            while kuyruk and d["sayfa"] < EN_COK and no == self._no:
+                u = kuyruk.popleft()
+                d["kuyruk"] = len(kuyruk)
+                # Kullanıcının kendi verdiği sayfa bir kez açılır; robots.txt kalan bütün sayfalarda geçerlidir
+                if u != url and not robot.can_fetch("Sahaf", u):
+                    engel = True
+                    continue
+                d["sayfa"] += 1
+                try:
+                    son, veri, tur = _al(s, u)
+                except requests.RequestException as e:
+                    if u == url and _mesgul_belge(u, e):
+                        ekle(_kendisi(u))
+                    elif d["sayfa"] == 1:
+                        d["hata"] = "Site açılamadı."
+                    continue
+                if u == url and not veri and "pdf" in tur:
+                    ekle(_kendisi(u))
+                if not veri or not self._ayni(son, ev):
+                    continue
+                belgeler, diger = ayristir(son, veri)
+                for b in belgeler:
+                    ekle(b)
                 for x in diger:
                     if x not in gorulen and len(gorulen) < 20000 and self._ayni(x, ev) and uzanti(up.urlsplit(x).path) not in SAYFA_DISI:
                         gorulen.add(x)
                         kuyruk.append(x)
                 time.sleep(ara)
-            if engel and not d["sayfa"]:
-                d["hata"] = "Bu site otomatik taramaya izin vermiyor."
+            if engel and d["sayfa"] <= 1 and not d["hata"]:
+                d["hata"] = "Site otomatik gezmeye izin vermiyor; yalnızca verdiğiniz sayfaya bakıldı."
         except Exception:
             istisna_yaz("Site arama")
             d["hata"] = "Beklenmeyen bir hata oldu."
